@@ -86,6 +86,7 @@ set(BUILD_ARGS -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}
                -DCMAKE_INSTALL_PREFIX:PATH=<INSTALL_DIR>
                -DPACKAGE_CONFIG_PATH=${ADDON_DEPENDS_PATH}/lib/pkgconfig
                -DADDON_DEPENDS_PATH=${ADDON_DEPENDS_PATH}
+               -DKodi_DIR:PATH=${ADDON_DEPENDS_PATH}/lib/kodi
                -DOVERRIDE_PATHS=${OVERRIDE_PATHS}
                -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
                -DCMAKE_USER_MAKE_RULES_OVERRIDE=${CMAKE_USER_MAKE_RULES_OVERRIDE}
@@ -95,6 +96,18 @@ set(BUILD_ARGS -DCMAKE_PREFIX_PATH=${CMAKE_PREFIX_PATH}
                -DCMAKE_C_FLAGS=${CMAKE_C_FLAGS}
                -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}
                ${BUILD_ARGS_ext})
+
+# Pass ANDROID_ABI and CPU to the addon ExternalProject. ANDROID_ABI selects the NDK
+# target arch; CPU drives PLATFORM_TAG (the <platform> in addon.xml and the package name)
+# in PrepareEnv.cmake. Without CPU forwarded it defaults to CMAKE_SYSTEM_PROCESSOR
+# (= "armv7-a" for armeabi-v7a), which fails PrepareEnv's `MATCHES "v7a"` check and aborts
+# the build with FATAL_ERROR "Unsupported architecture".
+if(ANDROID_ABI)
+  list(APPEND BUILD_ARGS -DANDROID_ABI=${ANDROID_ABI})
+endif()
+if(CPU)
+  list(APPEND BUILD_ARGS -DCPU=${CPU})
+endif()
 
 if(MSVC)
   # move cmake specific targets to a CMakePredefinedTargets folder in Visual Studio
@@ -120,6 +133,7 @@ endif()
 if(CMAKE_TOOLCHAIN_FILE)
   list(APPEND BUILD_ARGS -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE})
   message(STATUS "Toolchain specified")
+  message(STATUS ${BUILD_ARGS})
 endif()
 
 # used for addons where need special folders to store there content (if
@@ -179,16 +193,13 @@ set(ADDON_INSTALL_DIR ${CMAKE_INSTALL_PREFIX})
 if(NOT WIN32)
   # check install permissions
   check_install_permissions(${CMAKE_INSTALL_PREFIX} can_write)
-  if(NOT ${can_write} AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(NOT ${can_write} AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Android"))
     set(NEED_SUDO TRUE)
     set(ADDON_INSTALL_DIR ${CMAKE_BINARY_DIR}/.install)
     list(APPEND BUILD_ARGS -DOVERRIDE_PATHS=ON)
     message(STATUS "NEED_SUDO: ${NEED_SUDO} (no write permission for ${CMAKE_INSTALL_PREFIX})")
   endif()
 endif()
-
-# show the final build args
-message(DEBUG "Addon build args:\n${BUILD_ARGS}")
 
 ### prepare the build environment for the binary addons
 # copy the PrepareEnv.cmake script to the depends path so that we can include it

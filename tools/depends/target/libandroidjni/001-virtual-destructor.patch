@@ -1,0 +1,1091 @@
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/CMakeLists.txt src/CMakeLists.txt
+--- a/CMakeLists.txt	2026-06-25 12:39:42.000000000 -0500
++++ b/CMakeLists.txt	2026-09-14 10:39:16.037906957 -0500
+@@ -3,6 +3,22 @@
+ cmake_minimum_required(VERSION 3.18...4.0)
+ project(androidjni)
+ 
++# Strip ALL LTO flags — broken LLVM aliases in libandroidjni bitcode cause
++# ld.lld to abort during LTO link with "Alias must point to a definition".
++# libandroidjni is a thin JNI wrapper; no benefit from LTO here.
++# Toolchain.cmake injects -flto=full/-flto=thin into every CMAKE_*_FLAGS and
++# CMAKE_*_LINKER_FLAGS variable, so we strip all variants via a foreach + regex.
++set(_lto_vars
++  CMAKE_C_FLAGS CMAKE_CXX_FLAGS CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE
++  CMAKE_C_FLAGS_DEBUG CMAKE_CXX_FLAGS_DEBUG
++  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)
++foreach(v IN LISTS _lto_vars)
++  string(REGEX REPLACE "-flto=(full|thin|fats|jobserver)" "" $v "${${v}}")
++  string(REGEX REPLACE "-flto(=| )" "" $v "${${v}}")
++  string(REGEX REPLACE "  +" " " $v "${${v}}")
++  string(STRIP "${${v}}" $v)
++endforeach()
++
+ # Compiler warning and optimization flags
+ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wno-undefined-var-template")
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Activity.h src/src/Activity.h
+--- a/src/Activity.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Activity.h	2026-09-14 10:39:16.053907112 -0500
+@@ -33,7 +33,7 @@
+ {
+ public:
+   CJNIActivity(const ANativeActivity *nativeActivity);
+-  ~CJNIActivity();
++  virtual ~CJNIActivity();
+ 
+   static CJNIWindowManager getWindowManager();
+   static bool moveTaskToBack(bool nonRoot);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ActivityManager.h src/src/ActivityManager.h
+--- a/src/ActivityManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ActivityManager.h	2026-09-14 10:39:16.074907315 -0500
+@@ -37,7 +37,7 @@
+   };
+ 
+   CJNIActivityManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIActivityManager() {};
++  virtual ~CJNIActivityManager() {};
+ 
+   void getMemoryInfo(MemoryInfo& info) const;
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ApplicationInfo.h src/src/ApplicationInfo.h
+--- a/src/ApplicationInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ApplicationInfo.h	2026-09-14 10:39:16.094907508 -0500
+@@ -29,7 +29,7 @@
+ {
+ public:
+   CJNIApplicationInfo(const jni::jhobject &object);
+-  ~CJNIApplicationInfo(){};
++  virtual ~CJNIApplicationInfo(){};
+ 
+   std::string sourceDir;
+   std::string publicSourceDir;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ArrayList.h src/src/ArrayList.h
+--- a/src/ArrayList.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ArrayList.h	2026-09-14 10:39:18.153927415 -0500
+@@ -26,7 +26,7 @@
+ {
+ public:
+   CJNIArrayList(const jni::jhobject &object) : CJNIBase(object){};
+-  ~CJNIArrayList(){};
++  virtual ~CJNIArrayList() = default;
+ 
+   T   get(int index);
+   int size();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/AudioDeviceInfo.h src/src/AudioDeviceInfo.h
+--- a/src/AudioDeviceInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/AudioDeviceInfo.h	2026-09-14 10:39:16.125907808 -0500
+@@ -52,7 +52,7 @@
+     static int TYPE_WIRED_HEADPHONES;
+     static int TYPE_WIRED_HEADSET;
+ 
+-    ~CJNIAudioDeviceInfo() {};
++    virtual ~CJNIAudioDeviceInfo() {};
+     CJNIAudioDeviceInfo(const jni::jhobject &object) : CJNIBase(object) {};
+ 
+     std::vector<int> getChannelCounts() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/AudioManager.h src/src/AudioManager.h
+--- a/src/AudioManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/AudioManager.h	2026-09-14 10:39:16.173908272 -0500
+@@ -35,7 +35,7 @@
+ {
+ public:
+   CJNIAudioManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIAudioManager() {};
++  virtual ~CJNIAudioManager() {};
+ 
+   // Note removal of streamType param.
+   int  getStreamMaxVolume();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/AudioTimestamp.h src/src/AudioTimestamp.h
+--- a/src/AudioTimestamp.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/AudioTimestamp.h	2026-09-14 10:39:16.189908427 -0500
+@@ -25,7 +25,7 @@
+ public:
+   CJNIAudioTimestamp();
+   CJNIAudioTimestamp(const jni::jhobject &object);
+-  ~CJNIAudioTimestamp() {};
++  virtual ~CJNIAudioTimestamp() {};
+ 
+   int64_t get_framePosition();
+   int64_t get_nanoTime();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/BitmapDrawable.h src/src/BitmapDrawable.h
+--- a/src/BitmapDrawable.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/BitmapDrawable.h	2026-09-14 10:39:16.237908891 -0500
+@@ -30,7 +30,7 @@
+   CJNIBitmapDrawable(const jni::jhobject &object)  : CJNIDrawable(object) {};
+   // This constructor is deprecated
+   CJNIBitmapDrawable(const CJNIDrawable &drawable) : CJNIDrawable(drawable.get_raw()) {};
+-  ~CJNIBitmapDrawable() {};
++  virtual ~CJNIBitmapDrawable() {};
+ 
+   CJNIBitmap getBitmap();
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Bitmap.h src/src/Bitmap.h
+--- a/src/Bitmap.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Bitmap.h	2026-09-14 10:39:16.268909191 -0500
+@@ -26,7 +26,7 @@
+ public:
+   CJNIBitmap() : CJNIBase() {}
+   CJNIBitmap(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNIBitmap() {}
++  virtual ~CJNIBitmap() {}
+ 
+   enum Config
+   {
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/BitSet.h src/src/BitSet.h
+--- a/src/BitSet.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/BitSet.h	2026-09-14 10:39:16.286909365 -0500
+@@ -27,7 +27,7 @@
+   CJNIBitSet();
+   CJNIBitSet(int);
+   CJNIBitSet(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIBitSet() {};
++  virtual ~CJNIBitSet() {};
+ 
+   void flip(int);
+   void flip(int, int);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/BroadcastReceiver.h src/src/BroadcastReceiver.h
+--- a/src/BroadcastReceiver.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/BroadcastReceiver.h	2026-09-14 10:39:16.302909519 -0500
+@@ -29,7 +29,7 @@
+ 
+ protected:
+   CJNIBroadcastReceiver(const std::string &className);
+-  ~CJNIBroadcastReceiver(){};
++  virtual ~CJNIBroadcastReceiver(){};
+ 
+   virtual void onReceive(CJNIIntent intent)=0;
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Buffer.h src/src/Buffer.h
+--- a/src/Buffer.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Buffer.h	2026-09-14 10:39:16.317909664 -0500
+@@ -25,7 +25,7 @@
+ {
+ protected:
+   CJNIBuffer(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIBuffer() {};
++  virtual ~CJNIBuffer() {};
+ 
+ public:
+   int           capacity();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Build.h src/src/Build.h
+--- a/src/Build.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Build.h	2026-09-14 10:39:16.334909829 -0500
+@@ -55,6 +55,6 @@
+   static void PopulateStaticFields();
+ private:
+   CJNIBuild();
+-  ~CJNIBuild() {};
++  virtual ~CJNIBuild() {};
+   static const char *m_classname;
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Bundle.h src/src/Bundle.h
+--- a/src/Bundle.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Bundle.h	2026-09-14 10:39:16.350909983 -0500
+@@ -14,7 +14,7 @@
+ {
+ public:
+   CJNIBundle(jni::jhobject const& object) : CJNIBase(object) {};
+-  ~CJNIBundle() {};
++  virtual ~CJNIBundle() {};
+ 
+   CJNIArrayList<std::string> getStringArrayList(const std::string& key);
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ByteBuffer.h src/src/ByteBuffer.h
+--- a/src/ByteBuffer.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ByteBuffer.h	2026-09-14 10:39:16.367910148 -0500
+@@ -29,7 +29,7 @@
+ {
+ public:
+   CJNIByteBuffer(const jni::jhobject &object) : CJNIBuffer(object) {};
+-  ~CJNIByteBuffer(){};
++  virtual ~CJNIByteBuffer(){};
+ 
+   static CJNIByteBuffer allocateDirect(int capacity);
+   static CJNIByteBuffer allocate(int capacity);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Canvas.h src/src/Canvas.h
+--- a/src/Canvas.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Canvas.h	2026-09-14 10:39:16.383910302 -0500
+@@ -28,7 +28,7 @@
+ public:
+   explicit CJNICanvas(const jni::jhobject& object) : CJNIBase(object) {}
+   explicit CJNICanvas(const CJNIBitmap& bitmap);
+-  ~CJNICanvas() {}
++  virtual ~CJNICanvas() {}
+ 
+   int getWidth();
+   int getHeight();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/CharSequence.h src/src/CharSequence.h
+--- a/src/CharSequence.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/CharSequence.h	2026-09-14 10:39:16.399910457 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNICharSequence(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNICharSequence() {};
++  virtual ~CJNICharSequence() {};
+ 
+   std::string toString();
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ClassLoader.h src/src/ClassLoader.h
+--- a/src/ClassLoader.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ClassLoader.h	2026-09-14 10:39:16.417910631 -0500
+@@ -26,7 +26,7 @@
+ public:
+   CJNIClassLoader(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNIClassLoader(const std::string& dexPath);
+-  ~CJNIClassLoader() {};
++  virtual ~CJNIClassLoader() {};
+ 
+   /*!
+    * \brief Load the class at specified fully qualified class name path.
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Context.h src/src/Context.h
+--- a/src/Context.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Context.h	2026-09-14 10:39:16.471911153 -0500
+@@ -76,7 +76,7 @@
+ 
+ protected:
+   CJNIContext(const ANativeActivity *nativeActivity);
+-  ~CJNIContext();
++  virtual ~CJNIContext();
+ 
+   static jni::jhobject m_context;
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Cursor.h src/src/Cursor.h
+--- a/src/Cursor.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Cursor.h	2026-09-14 10:39:16.490911337 -0500
+@@ -31,7 +31,7 @@
+ {
+ public:
+   CJNICursor(const jni::jhobject &object) : CJNIBase(object){};
+-  ~CJNICursor(){};
++  virtual ~CJNICursor(){};
+ 
+   int  getCount();
+   int  getPosition();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/DhcpInfo.h src/src/DhcpInfo.h
+--- a/src/DhcpInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/DhcpInfo.h	2026-09-14 10:39:16.509911521 -0500
+@@ -26,7 +26,7 @@
+ public:
+   CJNIDhcpInfo();
+   CJNIDhcpInfo(const jni::jhobject &object);
+-  ~CJNIDhcpInfo(){};
++  virtual ~CJNIDhcpInfo(){};
+ 
+   std::string toString();
+   int ipAddress;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Display.h src/src/Display.h
+--- a/src/Display.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Display.h	2026-09-14 10:39:16.527911695 -0500
+@@ -26,7 +26,7 @@
+ class CJNIDisplayMode : public CJNIBase
+ {
+ public:
+-  ~CJNIDisplayMode() {};
++  virtual ~CJNIDisplayMode() {};
+   CJNIDisplayMode(const jni::jhobject &object) : CJNIBase(object) {};
+ 
+   int getModeId();
+@@ -42,7 +42,7 @@
+ class CJNIDisplayHdrCapabilities : public CJNIBase
+ {
+ public:
+-  ~CJNIDisplayHdrCapabilities() {};
++  virtual ~CJNIDisplayHdrCapabilities() {};
+   CJNIDisplayHdrCapabilities(const jni::jhobject &object) : CJNIBase(object) {};
+ 
+   // Deprecated in API level 34
+@@ -66,7 +66,7 @@
+ public:
+   CJNIDisplay();
+   CJNIDisplay(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIDisplay() {};
++  virtual ~CJNIDisplay() {};
+ 
+   long getAppVsyncOffsetNanos();
+   float getRefreshRate();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/DisplayManager.h src/src/DisplayManager.h
+--- a/src/DisplayManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/DisplayManager.h	2026-09-14 10:39:16.546911878 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIDisplayManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIDisplayManager() {};
++  virtual ~CJNIDisplayManager() {};
+ 
+   void registerDisplayListener(const jni::jhobject &listener);
+   void unregisterDisplayListener(const jni::jhobject &listener);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/DisplayMetrics.h src/src/DisplayMetrics.h
+--- a/src/DisplayMetrics.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/DisplayMetrics.h	2026-09-14 10:39:16.571912120 -0500
+@@ -37,6 +37,6 @@
+ 
+ private:
+   CJNIDisplayMetrics();
+-  ~CJNIDisplayMetrics() {};
++  virtual ~CJNIDisplayMetrics() {};
+   static const char *m_classname;
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Document.h src/src/Document.h
+--- a/src/Document.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Document.h	2026-09-14 10:39:16.589912294 -0500
+@@ -37,5 +37,5 @@
+ 
+ protected:
+   CJNIDocument();
+-  ~CJNIDocument(){}
++  virtual ~CJNIDocument(){}
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/DocumentsContract.h src/src/DocumentsContract.h
+--- a/src/DocumentsContract.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/DocumentsContract.h	2026-09-14 10:39:16.607912468 -0500
+@@ -36,5 +36,5 @@
+ 
+ protected:
+   CJNIDocumentsContract();
+-  ~CJNIDocumentsContract(){}
++  virtual ~CJNIDocumentsContract(){}
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Drawable.h src/src/Drawable.h
+--- a/src/Drawable.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Drawable.h	2026-09-14 10:39:16.625912642 -0500
+@@ -29,7 +29,7 @@
+   CJNIDrawable();
+   CJNIDrawable(const jni::jhobject &object) : CJNIBase(object){};
+   CJNIDrawable(std::string classname) : CJNIBase(classname){};
+-  ~CJNIDrawable(){};
++  virtual ~CJNIDrawable(){};
+ 
+   int getIntrinsicWidth();
+   int getIntrinsicHeight();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Enum.h src/src/Enum.h
+--- a/src/Enum.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Enum.h	2026-09-14 10:39:16.643912816 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIEnum(jni::jhobject const& object) : CJNIBase(object) {};
+-  ~CJNIEnum() {};
++  virtual ~CJNIEnum() {};
+ 
+   virtual std::string name();
+   virtual std::string toString();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Environment.h src/src/Environment.h
+--- a/src/Environment.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Environment.h	2026-09-14 10:39:16.660912981 -0500
+@@ -46,5 +46,5 @@
+ 
+ protected:
+   CJNIEnvironment();
+-  ~CJNIEnvironment(){};
++  virtual ~CJNIEnvironment(){};
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/FileDescriptor.h src/src/FileDescriptor.h
+--- a/src/FileDescriptor.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/FileDescriptor.h	2026-09-14 10:39:16.678913155 -0500
+@@ -30,7 +30,7 @@
+   CJNIFileDescriptor(const jni::jhobject &object) : CJNIBase(object) {}
+ 
+ protected:
+-  ~CJNIFileDescriptor(){}
++  virtual ~CJNIFileDescriptor(){}
+ };
+ 
+ }
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/File.h src/src/File.h
+--- a/src/File.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/File.h	2026-09-14 10:39:16.696913329 -0500
+@@ -27,7 +27,7 @@
+   CJNIFile();
+   CJNIFile(const jni::jhobject &file) : CJNIBase(file){};
+   CJNIFile(const std::string& pathname);
+-  ~CJNIFile(){};
++  virtual ~CJNIFile(){};
+ 
+   bool exists();
+   std::string getAbsolutePath();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/HashMap.h src/src/HashMap.h
+--- a/src/HashMap.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/HashMap.h	2026-09-14 10:39:18.158927463 -0500
+@@ -29,7 +29,7 @@
+ public:
+   CJNIHashMap(const jni::jhobject &object) : CJNIBase(object) {}
+   CJNIHashMap();
+-  virtual ~CJNIHashMap() {}
++  virtual ~CJNIHashMap() = default;
+ 
+   virtual jhstring put(const jhstring key, const jhstring value);
+   // Get hashmap values as Map$Entry from a Set
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Image.h src/src/Image.h
+--- a/src/Image.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Image.h	2026-09-14 10:39:16.768914025 -0500
+@@ -44,7 +44,7 @@
+ public:
+   CJNIImage() : CJNIBase() {}
+   CJNIImage(const jhobject &object) : CJNIBase(object) {}
+-  ~CJNIImage() {}
++  virtual ~CJNIImage() {}
+ 
+   void close();
+   int getFormat();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/InetAddress.h src/src/InetAddress.h
+--- a/src/InetAddress.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/InetAddress.h	2026-09-14 10:39:16.786914199 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIInetAddress(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNIInetAddress(){}
++  virtual ~CJNIInetAddress(){}
+ 
+   static CJNIInetAddress getLocalHost();
+   static CJNIInetAddress getLoopbackAddress();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/InputManager.h src/src/InputManager.h
+--- a/src/InputManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/InputManager.h	2026-09-14 10:39:16.807914402 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIInputManagerInputDeviceListener(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIInputManagerInputDeviceListener() {};
++  virtual ~CJNIInputManagerInputDeviceListener() {};
+ 
+   static void _onInputDeviceAdded(JNIEnv *env, jobject context, jint deviceId);
+   static void _onInputDeviceChanged(JNIEnv *env, jobject context, jint deviceId);
+@@ -49,7 +49,7 @@
+ {
+ public:
+   CJNIInputManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIInputManager() {};
++  virtual ~CJNIInputManager() {};
+ 
+   const CJNIViewInputDevice getInputDevice(int id) const;
+   std::vector<int> getInputDeviceIds() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/IntentFilter.h src/src/IntentFilter.h
+--- a/src/IntentFilter.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/IntentFilter.h	2026-09-14 10:39:16.826914585 -0500
+@@ -27,7 +27,7 @@
+   CJNIIntentFilter();
+   CJNIIntentFilter(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNIIntentFilter(const std::string &action);
+-  ~CJNIIntentFilter() {};
++  virtual ~CJNIIntentFilter() {};
+ 
+   void addDataScheme(std::string scheme);
+   void addAction(std::string action);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Intent.h src/src/Intent.h
+--- a/src/Intent.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Intent.h	2026-09-14 10:39:16.844914759 -0500
+@@ -32,7 +32,7 @@
+   CJNIIntent(const CJNIContext& context, const jni::jhclass& cls);
+   CJNIIntent(const std::string &action, const CJNIURI& uri, const CJNIContext& packageContext, const jni::jhclass& cls);
+   CJNIIntent(const jni::jhobject &intent) : CJNIBase(intent) {};
+-  ~CJNIIntent() {};
++  virtual ~CJNIIntent() {};
+ 
+   std::string getAction() const;
+   std::string getDataString() const ;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Iterator.h src/src/Iterator.h
+--- a/src/Iterator.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Iterator.h	2026-09-14 10:39:18.149927376 -0500
+@@ -29,7 +29,7 @@
+ {
+ public:
+   CJNIIterator(const jni::jhobject &object) : CJNIBase(object) {}
+-  virtual ~CJNIIterator() {}
++  ~CJNIIterator() override = default;
+ 
+   bool hasNext();
+   T next();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/KeyCharacterMap.h src/src/KeyCharacterMap.h
+--- a/src/KeyCharacterMap.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/KeyCharacterMap.h	2026-09-14 10:39:16.900915301 -0500
+@@ -26,7 +26,7 @@
+ {
+ public:
+   CJNIKeyCharacterMap(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNIKeyCharacterMap() {}
++  virtual ~CJNIKeyCharacterMap() {}
+ 
+   static CJNIKeyCharacterMap load(int deviceId);
+   int get(int keyCode, int metaState);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/KeyEvent.h src/src/KeyEvent.h
+--- a/src/KeyEvent.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/KeyEvent.h	2026-09-14 10:39:16.919915485 -0500
+@@ -42,7 +42,7 @@
+ {
+ public:
+   CJNIKeyEvent(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIKeyEvent() {};
++  virtual ~CJNIKeyEvent() {};
+ 
+   int getKeyCode();
+   int getAction();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/LinkAddress.h src/src/LinkAddress.h
+--- a/src/LinkAddress.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/LinkAddress.h	2026-09-14 10:39:16.937915659 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNILinkAddress(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNILinkAddress(){}
++  virtual ~CJNILinkAddress(){}
+ 
+   CJNIInetAddress getAddress();
+   int getFlags();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/LinkProperties.h src/src/LinkProperties.h
+--- a/src/LinkProperties.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/LinkProperties.h	2026-09-14 10:39:16.956915842 -0500
+@@ -31,7 +31,7 @@
+ {
+ public:
+   CJNILinkProperties(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNILinkProperties(){}
++  virtual ~CJNILinkProperties(){}
+ 
+   std::string getDomains() const;
+   std::string getInterfaceName() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/List.h src/src/List.h
+--- a/src/List.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/List.h	2026-09-14 10:39:18.140927289 -0500
+@@ -26,7 +26,7 @@
+ {
+ public:
+   CJNIList(const jni::jhobject &object) : CJNIBase(object){};
+-  ~CJNIList(){};
++  virtual ~CJNIList() = default;
+ 
+   T   get(int index) const;
+   int size() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaCodecCryptoInfoPattern.h src/src/MediaCodecCryptoInfoPattern.h
+--- a/src/MediaCodecCryptoInfoPattern.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaCodecCryptoInfoPattern.h	2026-09-14 10:39:17.029916548 -0500
+@@ -26,5 +26,5 @@
+ public:
+   CJNIMediaCodecCryptoInfoPattern(int blocksToEncrypt, int blocksToSkip);
+   CJNIMediaCodecCryptoInfoPattern(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNIMediaCodecCryptoInfoPattern() {}
++  virtual ~CJNIMediaCodecCryptoInfoPattern() {}
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaCrypto.h src/src/MediaCrypto.h
+--- a/src/MediaCrypto.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaCrypto.h	2026-09-14 10:39:17.104917273 -0500
+@@ -28,7 +28,7 @@
+ public:
+   CJNIMediaCrypto(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNIMediaCrypto(const CJNIUUID& uuid, const std::vector<char>& initData);
+-  ~CJNIMediaCrypto() {};
++  virtual ~CJNIMediaCrypto() {};
+ 
+   void setMediaDrmSession(const std::vector<char> & sessionId);
+   bool requiresSecureDecoderComponent(const std::string& mime);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaDrmCryptoSession.h src/src/MediaDrmCryptoSession.h
+--- a/src/MediaDrmCryptoSession.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaDrmCryptoSession.h	2026-09-14 10:39:17.121917438 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIMediaDrmCryptoSession(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIMediaDrmCryptoSession() {};
++  virtual ~CJNIMediaDrmCryptoSession() {};
+ 
+   std::vector<char> decrypt(const std::vector<char> &keyid, const std::vector<char> &input, const std::vector<char> &iv) const;
+   std::vector<char> encrypt(const std::vector<char> &keyid, const std::vector<char> &input, const std::vector<char> &iv) const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaDrm.h src/src/MediaDrm.h
+--- a/src/MediaDrm.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaDrm.h	2026-09-14 10:39:17.139917612 -0500
+@@ -44,7 +44,7 @@
+ 
+   CJNIMediaDrm(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNIMediaDrm(const CJNIUUID& uuid);
+-  ~CJNIMediaDrm() {};
++  virtual ~CJNIMediaDrm() {};
+ 
+   // Deprecated in API level 28
+   void release() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaRouter.h src/src/MediaRouter.h
+--- a/src/MediaRouter.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaRouter.h	2026-09-14 10:39:17.284919013 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIMediaRouter(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIMediaRouter() {};
++  virtual ~CJNIMediaRouter() {};
+ 
+   void addCallback(const CJNIMediaRouteSelector &selector, const jni::jhobject &callback);
+   static CJNIMediaRouter getInstance(const CJNIContext &context);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaRouteSelector.h src/src/MediaRouteSelector.h
+--- a/src/MediaRouteSelector.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaRouteSelector.h	2026-09-14 10:39:17.303919197 -0500
+@@ -25,5 +25,5 @@
+ {
+ public:
+   CJNIMediaRouteSelector();
+-  ~CJNIMediaRouteSelector() {};
++  virtual ~CJNIMediaRouteSelector() {};
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/MediaStore.h src/src/MediaStore.h
+--- a/src/MediaStore.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/MediaStore.h	2026-09-14 10:39:17.321919371 -0500
+@@ -43,7 +43,7 @@
+ {
+ public:
+   CJNIMediaStore(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIMediaStore() {};
++  virtual ~CJNIMediaStore() {};
+ 
+   static void PopulateStaticFields();
+ 
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Network.h src/src/Network.h
+--- a/src/Network.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Network.h	2026-09-14 10:39:17.375919893 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNINetwork(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNINetwork(){}
++  virtual ~CJNINetwork(){}
+ 
+   bool        equals(const CJNINetwork &other) const;
+   std::string toString()    const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/NetworkInfo.h src/src/NetworkInfo.h
+--- a/src/NetworkInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/NetworkInfo.h	2026-09-14 10:39:17.394920077 -0500
+@@ -26,7 +26,7 @@
+ {
+ public:
+   CJNINetworkInfoState(const jni::jhobject &object) : CJNIEnum(object) {};
+-  ~CJNINetworkInfoState() {};
++  virtual ~CJNINetworkInfoState() {};
+ 
+ private:
+   CJNINetworkInfoState();
+@@ -36,7 +36,7 @@
+ {
+ public:
+   CJNINetworkInfoDetailedState(const jni::jhobject &object) : CJNIEnum(object) {};
+-  ~CJNINetworkInfoDetailedState() {};
++  virtual ~CJNINetworkInfoDetailedState() {};
+ 
+ private:
+   CJNINetworkInfoDetailedState();
+@@ -48,7 +48,7 @@
+ public:
+   CJNINetworkInfo();
+   CJNINetworkInfo(const jni::jhobject &object) : CJNIBase(object){};
+-  ~CJNINetworkInfo(){};
++  virtual ~CJNINetworkInfo(){};
+ 
+   int         getType()     const;
+   int         getSubtype()  const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/NetworkInterface.h src/src/NetworkInterface.h
+--- a/src/NetworkInterface.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/NetworkInterface.h	2026-09-14 10:39:17.411920241 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNINetworkInterface(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNINetworkInterface(){}
++  virtual ~CJNINetworkInterface(){}
+ 
+   static CJNINetworkInterface getByName(const std::string& name);
+   static CJNINetworkInterface getByIndex(int index);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Os.h src/src/Os.h
+--- a/src/Os.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Os.h	2026-09-14 10:39:17.483920937 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIOsVibrator(const jni::jhobject &object) : CJNIBase(object) {};
+- ~CJNIOsVibrator() {};
++ virtual ~CJNIOsVibrator() {};
+ 
+   void cancel() const;
+   bool hasVibrator() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/PackageItemInfo.h src/src/PackageItemInfo.h
+--- a/src/PackageItemInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/PackageItemInfo.h	2026-09-14 10:39:17.501921111 -0500
+@@ -30,7 +30,7 @@
+ 
+ protected:
+   CJNIPackageItemInfo();
+-  ~CJNIPackageItemInfo() {};
++  virtual ~CJNIPackageItemInfo() {};
+   static const char *m_classname;
+ 
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/PackageManager.h src/src/PackageManager.h
+--- a/src/PackageManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/PackageManager.h	2026-09-14 10:39:17.519921286 -0500
+@@ -32,7 +32,7 @@
+ {
+ public:
+   CJNIPackageManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIPackageManager() {};
++  virtual ~CJNIPackageManager() {};
+ 
+   bool              hasSystemFeature(const std::string &feature);
+   CJNIIntent        getLaunchIntentForPackage(const std::string &package);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/PowerManager.h src/src/PowerManager.h
+--- a/src/PowerManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/PowerManager.h	2026-09-14 10:39:17.611922175 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIPowerManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIPowerManager() {};
++  virtual ~CJNIPowerManager() {};
+ 
+   CJNIWakeLock  newWakeLock(int levelAndFlags, const std::string &name);
+   void          reboot(const std::string &reason);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Rect.h src/src/Rect.h
+--- a/src/Rect.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Rect.h	2026-09-14 10:39:17.643922484 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIRect(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNIRect(){}
++  virtual ~CJNIRect(){}
+ 
+   CJNIRect();
+   CJNIRect(int l, int t, int r, int b);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Resources.h src/src/Resources.h
+--- a/src/Resources.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Resources.h	2026-09-14 10:39:17.659922639 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIResources(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIResources() {};
++  virtual ~CJNIResources() {};
+ 
+   // Deprecated in API level 22
+   CJNIDrawable getDrawableForDensity(int id, int density);
+@@ -44,5 +44,5 @@
+ {
+ public:
+   CJNIResourcesTheme(const jni::jhobject& object) : CJNIBase(object) {};
+-  ~CJNIResourcesTheme() {};
++  virtual ~CJNIResourcesTheme() {};
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/RouteInfo.h src/src/RouteInfo.h
+--- a/src/RouteInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/RouteInfo.h	2026-09-14 10:39:17.676922803 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIRouteInfo(const jni::jhobject &object) : CJNIBase(object){}
+-  ~CJNIRouteInfo(){}
++  virtual ~CJNIRouteInfo(){}
+ 
+   std::string getInterface();
+   CJNIInetAddress getGateway();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/ScanResult.h src/src/ScanResult.h
+--- a/src/ScanResult.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/ScanResult.h	2026-09-14 10:39:17.693922968 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIScanResult(const jni::jhobject &object);
+-  ~CJNIScanResult(){};
++  virtual ~CJNIScanResult(){};
+ 
+   // Deprecated in API level 33
+   std::string SSID;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Set.h src/src/Set.h
+--- a/src/Set.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Set.h	2026-09-14 10:39:18.144927328 -0500
+@@ -31,7 +31,7 @@
+ {
+ public:
+   CJNISet(const jni::jhobject &object) : CJNIBase(object) {}
+-  virtual ~CJNISet() {}
++  virtual ~CJNISet() = default;
+   
+   CJNIIterator<T> iterator();
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SpeechRecognizer.h src/src/SpeechRecognizer.h
+--- a/src/SpeechRecognizer.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SpeechRecognizer.h	2026-09-14 10:39:17.743923451 -0500
+@@ -24,7 +24,7 @@
+ {
+ public:
+   CJNISpeechRecognizer(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNISpeechRecognizer() {};
++  virtual ~CJNISpeechRecognizer() {};
+   
+   static void PopulateStaticFields();
+   
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/StatFs.h src/src/StatFs.h
+--- a/src/StatFs.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/StatFs.h	2026-09-14 10:39:17.761923625 -0500
+@@ -26,7 +26,7 @@
+ public:
+   CJNIStatFs(const std::string &path);
+   CJNIStatFs(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIStatFs() {};
++  virtual ~CJNIStatFs() {};
+ 
+   void  restat(const std::string &path);
+   // Deprecated in API level 18
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/StorageManager.h src/src/StorageManager.h
+--- a/src/StorageManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/StorageManager.h	2026-09-14 10:39:17.779923799 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIStorageManager(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIStorageManager() {};
++  virtual ~CJNIStorageManager() {};
+ 
+   CJNIStorageVolume getPrimaryStorageVolume();
+   CJNIList<CJNIStorageVolume> getStorageVolumes();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/StorageVolume.h src/src/StorageVolume.h
+--- a/src/StorageVolume.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/StorageVolume.h	2026-09-14 10:39:17.801924012 -0500
+@@ -29,7 +29,7 @@
+ {
+ public:
+   CJNIStorageVolume(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIStorageVolume() {};
++  virtual ~CJNIStorageVolume() {};
+ 
+   std::string getPath();
+   std::string getDescription(const CJNIContext& context);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Surface.h src/src/Surface.h
+--- a/src/Surface.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Surface.h	2026-09-14 10:39:17.818924176 -0500
+@@ -28,7 +28,7 @@
+   CJNISurface();
+   CJNISurface(const CJNISurfaceTexture &surfaceTexture);
+   CJNISurface(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNISurface() {};
++  virtual ~CJNISurface() {};
+ 
+   bool        isValid();
+   void        release();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SurfaceHolder.h src/src/SurfaceHolder.h
+--- a/src/SurfaceHolder.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SurfaceHolder.h	2026-09-14 10:39:17.835924341 -0500
+@@ -37,7 +37,7 @@
+ public:
+   CJNISurfaceHolder() : CJNIBase() {}
+   CJNISurfaceHolder(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNISurfaceHolder() {}
++  virtual ~CJNISurfaceHolder() {}
+ 
+   CJNISurface getSurface();
+   void setFixedSize(int width, int height);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SurfaceTexture.h src/src/SurfaceTexture.h
+--- a/src/SurfaceTexture.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SurfaceTexture.h	2026-09-14 10:39:17.853924515 -0500
+@@ -34,7 +34,7 @@
+ public:
+   CJNISurfaceTexture(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNISurfaceTexture(int texName);
+-  ~CJNISurfaceTexture() {};
++  virtual ~CJNISurfaceTexture() {};
+ 
+   void    setOnFrameAvailableListener(const CJNISurfaceTextureOnFrameAvailableListener& listener);
+   void    setDefaultBufferSize(int width, int height);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SurfaceView.h src/src/SurfaceView.h
+--- a/src/SurfaceView.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SurfaceView.h	2026-09-14 10:39:17.871924689 -0500
+@@ -30,7 +30,7 @@
+ public:
+   CJNISurfaceView(const CJNIContext &context);
+   CJNISurfaceView(const jni::jhobject &object) : CJNIView(object) {};
+-  ~CJNISurfaceView() {};
++  virtual ~CJNISurfaceView() {};
+ 
+ private:
+   static const char *m_classname;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SystemClock.h src/src/SystemClock.h
+--- a/src/SystemClock.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SystemClock.h	2026-09-14 10:39:17.889924863 -0500
+@@ -30,5 +30,5 @@
+ 
+ private:
+   CJNISystemClock()  {};
+-  ~CJNISystemClock() {};
++  virtual ~CJNISystemClock() {};
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/System.h src/src/System.h
+--- a/src/System.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/System.h	2026-09-14 10:39:17.908925046 -0500
+@@ -32,5 +32,5 @@
+ 
+ private:
+   CJNISystem();
+-  ~CJNISystem() {};
++  virtual ~CJNISystem() {};
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/SystemProperties.h src/src/SystemProperties.h
+--- a/src/SystemProperties.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/SystemProperties.h	2026-09-14 10:39:17.929925249 -0500
+@@ -28,6 +28,6 @@
+ 
+ private:
+   CJNISystemProperties();
+-  ~CJNISystemProperties() {};
++  virtual ~CJNISystemProperties() {};
+   static const char *m_classname;
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/URI.h src/src/URI.h
+--- a/src/URI.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/URI.h	2026-09-14 10:39:17.947925423 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIURI(const jni::jhobject &uri) : CJNIBase(uri) {}
+-  ~CJNIURI() {}
++  virtual ~CJNIURI() {}
+ 
+   static CJNIURI EMPTY;
+   static void PopulateStaticFields();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/URIPermission.h src/src/URIPermission.h
+--- a/src/URIPermission.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/URIPermission.h	2026-09-14 10:39:17.964925588 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIURIPermission(const jni::jhobject &uri) : CJNIBase(uri) {};
+-  ~CJNIURIPermission() {};
++  virtual ~CJNIURIPermission() {};
+ 
+   std::string toString()  const;
+   CJNIURI getUri()   const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/UUID.h src/src/UUID.h
+--- a/src/UUID.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/UUID.h	2026-09-14 10:39:17.982925762 -0500
+@@ -26,5 +26,5 @@
+ public:
+   CJNIUUID(int64_t mostSigBits, int64_t leastSigBits);
+   CJNIUUID(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNIUUID() {}
++  virtual ~CJNIUUID() {}
+ };
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/View.h src/src/View.h
+--- a/src/View.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/View.h	2026-09-14 10:39:18.000925936 -0500
+@@ -31,7 +31,7 @@
+ {
+ public:
+   CJNIViewInputDeviceMotionRange(const jni::jhobject &object) : CJNIBase(object) {};
+- ~CJNIViewInputDeviceMotionRange() {};
++ virtual ~CJNIViewInputDeviceMotionRange() {};
+ 
+   int   getAxis() const;
+   float getFlat() const;
+@@ -51,7 +51,7 @@
+ {
+ public:
+   CJNIViewInputDevice(const jni::jhobject &object) : CJNIBase(object) {};
+- ~CJNIViewInputDevice() {};
++ virtual ~CJNIViewInputDevice() {};
+ 
+   static const CJNIViewInputDevice getDevice(int id);
+ 
+@@ -110,7 +110,7 @@
+ public:
+   CJNIView(const jni::jhobject &object) : CJNIBase(object) {};
+   CJNIView(const char *className) : CJNIBase(className) {};
+-  ~CJNIView() {};
++  virtual ~CJNIView() {};
+ 
+   void setSystemUiVisibility(int visibility);
+   int	 getSystemUiVisibility();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/WakeLock.h src/src/WakeLock.h
+--- a/src/WakeLock.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/WakeLock.h	2026-09-14 10:39:18.018926110 -0500
+@@ -25,7 +25,7 @@
+ {
+ public:
+   CJNIWakeLock(const jni::jhobject &wakelock) : CJNIBase(wakelock) {};
+-  ~CJNIWakeLock() {};
++  virtual ~CJNIWakeLock() {};
+ 
+   void acquire();
+   void release();
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/WifiConfiguration.h src/src/WifiConfiguration.h
+--- a/src/WifiConfiguration.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/WifiConfiguration.h	2026-09-14 10:39:18.036926284 -0500
+@@ -31,7 +31,7 @@
+ public:
+   CJNIWifiConfiguration();
+   CJNIWifiConfiguration(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIWifiConfiguration() {};
++  virtual ~CJNIWifiConfiguration() {};
+ 
+   int         getnetworkId() const;
+   int         getstatus() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/WifiInfo.h src/src/WifiInfo.h
+--- a/src/WifiInfo.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/WifiInfo.h	2026-09-14 10:39:18.055926468 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNISupplicantState(const jni::jhobject &object) : CJNIEnum(object){};
+-  ~CJNISupplicantState(){};
++  virtual ~CJNISupplicantState(){};
+ 
+ private:
+   CJNISupplicantState();
+@@ -37,7 +37,7 @@
+ {
+ public:
+   CJNIWifiInfo(const jni::jhobject &object) : CJNIBase(object){};
+-  ~CJNIWifiInfo(){};
++  virtual ~CJNIWifiInfo(){};
+ 
+   std::string getSSID()  const;
+   std::string getBSSID() const;
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/WifiManagerMulticastLock.h src/src/WifiManagerMulticastLock.h
+--- a/src/WifiManagerMulticastLock.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/WifiManagerMulticastLock.h	2026-09-14 10:39:18.100926903 -0500
+@@ -24,7 +24,7 @@
+ {
+ public:
+   CJNIWifiManagerMulticastLock(const jni::jhobject &wakelock) : CJNIBase(wakelock){};
+-  ~CJNIWifiManagerMulticastLock(){};
++  virtual ~CJNIWifiManagerMulticastLock(){};
+   void acquire();
+   void release();
+   void setReferenceCounted(bool refCounted);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/Window.h src/src/Window.h
+--- a/src/Window.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/Window.h	2026-09-14 10:39:18.117927067 -0500
+@@ -28,7 +28,7 @@
+ {
+ public:
+   CJNIWindow(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIWindow() {};
++  virtual ~CJNIWindow() {};
+ 
+   CJNIWindowManagerLayoutParams getAttributes();
+   void setAttributes(const CJNIWindowManagerLayoutParams& attributes);
+diff -ruN '--exclude=*.o' '--exclude=build' '--exclude=*.a' a/src/WindowManager.h src/src/WindowManager.h
+--- a/src/WindowManager.h	2026-06-25 12:39:42.000000000 -0500
++++ b/src/WindowManager.h	2026-09-14 10:39:18.135927241 -0500
+@@ -27,7 +27,7 @@
+ {
+ public:
+   CJNIWindowManager(const jni::jhobject &object) : CJNIBase(object) {}
+-  ~CJNIWindowManager() {}
++  virtual ~CJNIWindowManager() {}
+ 
+   CJNIDisplay getDefaultDisplay();
+ };
+@@ -36,7 +36,7 @@
+ {
+ public:
+   CJNIWindowManagerLayoutParams(const jni::jhobject &object) : CJNIBase(object) {};
+-  ~CJNIWindowManagerLayoutParams() {};
++  virtual ~CJNIWindowManagerLayoutParams() {};
+ 
+   float getpreferredRefreshRate() const;
+   void setpreferredRefreshRate(float rate);

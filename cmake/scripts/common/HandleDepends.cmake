@@ -77,6 +77,17 @@ function(add_addon_depends addon searchpath)
                        -DCORE_SYSTEM_NAME=${CORE_SYSTEM_NAME}
                        -DENABLE_STATIC=1
                        -DBUILD_SHARED_LIBS=0)
+        # pass the Android ABI (e.g. arm64-v8a) through to the addon dependency
+        # ExternalProject so the NDK toolchain can be reused when cross-compiling
+        if(ANDROID_ABI)
+          list(APPEND BUILD_ARGS -DANDROID_ABI=${ANDROID_ABI})
+        endif()
+        # pass CPU ("arm64"/"armeabi-v7a") too: dependency recipes like ffmpeg's
+        # key their --arch/--cpu configure flags off it; without it ffmpeg falls
+        # back to --cpu=i686 and fails to configure for Android cross builds
+        if(CPU)
+          list(APPEND BUILD_ARGS -DCPU=${CPU})
+        endif()
         # windows args
         if (CMAKE_SYSTEM_NAME STREQUAL WindowsStore OR CMAKE_SYSTEM_NAME STREQUAL Windows)
           list(APPEND BUILD_ARGS -DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME})
@@ -85,23 +96,31 @@ function(add_addon_depends addon searchpath)
           endif()
           list(APPEND BUILD_ARGS -DCMAKE_SYSTEM_VERSION=${CMAKE_SYSTEM_VERSION})
         endif()
+        # Forward the codegen flags to the depends build. The make-rules override only
+        # reaches the addon itself, so CMAKE_C_FLAGS/CMAKE_CXX_FLAGS must be passed
+        # explicitly for the depends too: for the armv8a32 label the superbuild puts the
+        # -march/-mfpu/-mtune tuning there, and without it the depends build baseline
+        # ARMv7 while the addon builds ARMv8-A, which fails at link with
+        # "Linking two modules of different target triples" (thumbv7 vs thumbv8a).
+        set(TMP_C_FLAGS "${CMAKE_C_FLAGS}")
+        set(TMP_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         # if there are no make rules override files available take care of manually passing on ARCH_DEFINES
         if(NOT CMAKE_USER_MAKE_RULES_OVERRIDE AND NOT CMAKE_USER_MAKE_RULES_OVERRIDE_CXX)
           # make sure we create strings, not lists
-          set(TMP_C_FLAGS "${CMAKE_C_FLAGS} ${ARCH_DEFINES}")
-          set(TMP_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${ARCH_DEFINES}")
-          if(MSVC)
-            set(TMP_EXE_LINKER_FLAGS "/LIBPATH:${OUTPUT_DIR}/lib ${CMAKE_EXE_LINKER_FLAGS}")
-          else()
-            set(TMP_EXE_LINKER_FLAGS "-L${OUTPUT_DIR}/lib ${CMAKE_EXE_LINKER_FLAGS}")
-          endif()
+          set(TMP_C_FLAGS "${TMP_C_FLAGS} ${ARCH_DEFINES}")
+          set(TMP_CXX_FLAGS "${TMP_CXX_FLAGS} ${ARCH_DEFINES}")
           if(MSVC AND CMAKE_SYSTEM_NAME STREQUAL WindowsStore)
             string(APPEND TMP_C_FLAGS " /wd4146 /wd4996")
           endif()
-          list(APPEND BUILD_ARGS -DCMAKE_C_FLAGS=${TMP_C_FLAGS}
-                                 -DCMAKE_CXX_FLAGS=${TMP_CXX_FLAGS}
-                                 -DCMAKE_EXE_LINKER_FLAGS=${TMP_EXE_LINKER_FLAGS})
         endif()
+        if(MSVC)
+          set(TMP_EXE_LINKER_FLAGS "/LIBPATH:${OUTPUT_DIR}/lib ${CMAKE_EXE_LINKER_FLAGS}")
+        else()
+          set(TMP_EXE_LINKER_FLAGS "-L${OUTPUT_DIR}/lib ${CMAKE_EXE_LINKER_FLAGS}")
+        endif()
+        list(APPEND BUILD_ARGS -DCMAKE_C_FLAGS=${TMP_C_FLAGS}
+                               -DCMAKE_CXX_FLAGS=${TMP_CXX_FLAGS}
+                               -DCMAKE_EXE_LINKER_FLAGS=${TMP_EXE_LINKER_FLAGS})
 
         if(CMAKE_TOOLCHAIN_FILE)
           list(APPEND BUILD_ARGS -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE})

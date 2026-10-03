@@ -364,8 +364,8 @@ case $host in
   *-*linux-android*)
     deps_dir="$use_host-$use_ndk_api-$build_type"
     platform_cflags="-DANDROID -fexceptions -funwind-tables -fstack-protector-strong -no-canonical-prefixes -fPIC -DPIC -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64"
-    optimize_flags="-Os"
-    platform_ldflags="-Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libatomic.a -L$prefix/$deps_dir/lib/android-$use_ndk_api"
+    optimize_flags="-O3 -flto=thin"
+    platform_ldflags="-Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libatomic.a -L$prefix/$deps_dir/lib/android-$use_ndk_api -flto=thin"
 
     case $host in
       arm*-*linux-android*)
@@ -373,7 +373,11 @@ case $host in
           use_cpu="armeabi-v7a"
         fi
         if test "x$use_cpu" = "xarmeabi-v7a"; then
-          platform_cflags="${platform_cflags} -mtune=cortex-a9 -mfloat-abi=softfp"
+          # -mtune=cortex-a9 removed: our --with-target-cflags injects
+          # -mtune=cortex-a53 (per gemma advice for budget ARMv8 TV boxes),
+          # which we want to be the sole scheduling directive. Keep -mfloat-abi=softfp
+          # (required by Android's armeabi-v7a ABI; bionic + NDK toolchain are softfp).
+          platform_cflags="${platform_cflags} -mfloat-abi=softfp"
         fi
         platform_ldflags="${platform_ldflags} -Wl,--exclude-libs,libunwind.a"
         meson_cpu="arm"
