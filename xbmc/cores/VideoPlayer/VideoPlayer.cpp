@@ -846,6 +846,10 @@ bool CVideoPlayer::OpenFile(const CFileItem& file, const CPlayerOptions &options
   m_bAbortRequest = false;
   m_error = false;
   m_bCloseRequest = false;
+  // A new item gets the whole live-stream re-open budget. Resetting here rather than only in
+  // the constructor means a channel that played for hours before its source died still gets
+  // all LIVE_STREAM_MAX_RETRIES attempts, not whatever a previous item left behind.
+  m_liveStreamRetries = 0;
   m_renderManager.PreInit();
 
   Create();
@@ -1812,6 +1816,52 @@ void CVideoPlayer::Process()
 
       if (!m_pInputStream->IsEOF())
         CLog::Log(LOGINFO, "{} - eof reading from demuxer", __FUNCTION__);
+
+      // A dead live channel is a broken channel, not the end of programming: re-open it rather
+      // than ending playback. Bounded because an off-air channel serves a finite placeholder,
+      // so unbounded retry would show an endless black screen instead of recovering.
+      constexpr unsigned int LIVE_STREAM_MAX_RETRIES = 10;
+      constexpr unsigned int LIVE_STREAM_RETRY_DELAY_MS = 1000;
+
+      // Gate on m_item's path, not on the input stream. PVRPlaybackState::OnPreparePlayback
+      // calls SetDynPath() with the addon's stream URL, and CDVDInputStream::GetURL() returns
+      // the dyn path, so for a PVR channel that URL is http:// or plugin:// - never pvr://.
+      // Gating on the input stream would silently never match and the retry would be dead code.
+      const CURL itemUrl(m_item.GetPath());
+      if (itemUrl.IsProtocol("pvr") && m_liveStreamRetries < LIVE_STREAM_MAX_RETRIES)
+      {
+        // 1s, 2s, 4s, 8s, 16s, then 32s flat. Without backoff a dead origin becomes a hot loop.
+        const unsigned int backoff = m_liveStreamRetries < 5 ? m_liveStreamRetries : 5;
+        const unsigned int delay = LIVE_STREAM_RETRY_DELAY_MS << backoff;
+        m_liveStreamRetries++;
+
+        CLog::Log(LOGINFO,
+                  "{} - live stream ended unexpectedly, re-opening (attempt {} of {}, in {}ms)",
+                  __FUNCTION__, m_liveStreamRetries, LIVE_STREAM_MAX_RETRIES, delay);
+        CThread::Sleep(std::chrono::milliseconds(delay));
+
+        CloseDemuxer();
+        SetCaching(CACHESTATE_DONE);
+        CloseStream(m_CurrentAudio, true);
+        CloseStream(m_CurrentVideo, true);
+        m_syncStartPtsWait.reset();
+        m_CurrentAudio.Clear();
+        m_CurrentVideo.Clear();
+        m_CurrentSubtitle.Clear();
+
+        // Clear our reference first: OpenInputStream() throws if use_count() > 1, and the
+        // demuxer closed above may still hold one.
+        m_pInputStream.reset();
+
+        if (OpenInputStream() && OpenDemuxStream())
+        {
+          OpenDefaultStreams(true);
+          UpdateHasVideoAudio();
+          continue;
+        }
+
+        CLog::Log(LOGWARNING, "{} - re-open of live stream failed, ending playback", __FUNCTION__);
+      }
 
       break;
     }
@@ -3075,6 +3125,10 @@ void CVideoPlayer::HandleMessages()
 
       m_item = msg.GetItem();
       m_playerOptions = msg.GetOptions();
+      // A zap while the player is already running lands here rather than in OpenFile, which
+      // early-returns for a running player. Without this the new channel inherits whatever
+      // re-open budget the previous one left behind.
+      m_liveStreamRetries = 0;
 
       m_processInfo->SetPlayTimes(0,0,0,0);
 

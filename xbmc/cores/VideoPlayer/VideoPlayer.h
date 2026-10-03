@@ -565,6 +565,11 @@ protected:
   bool m_error;
   bool m_bCloseRequest;
 
+  // Re-open budget for a live PVR channel whose source died. Reset every time a channel
+  // starts playing normally, so a channel that ran for hours before dying still gets the
+  // full budget. Bounded rather than infinite - see the retry block in Process().
+  unsigned int m_liveStreamRetries{0};
+
   ECacheState  m_caching;
   XbmcThreads::EndTime<> m_cachingTimer;
 
