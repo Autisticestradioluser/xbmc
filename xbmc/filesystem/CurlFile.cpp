@@ -385,7 +385,8 @@ void CCurlFile::CReadState::SetResume(void)
     m_sendRange = false;
   }
 
-  g_curlInterface.easy_setopt(m_easyHandle, CURLOPT_RESUME_FROM_LARGE, m_filePos);
+  g_curlInterface.easy_setopt(m_easyHandle, CURLOPT_RESUME_FROM_LARGE,
+                              m_noRangeRetry ? 0 : m_filePos);
 }
 
 long CCurlFile::CReadState::Connect(unsigned int size)
@@ -951,6 +952,8 @@ void CCurlFile::ParseAndCorrectUrl(CURL &url2)
           m_skipshout = true;
         else if (name == "seekable" && value == "0")
           m_seekable = false;
+        else if (name == "reconnect" && value == "1")
+          m_reconnect = true;
         else if (name == "accept-charset")
           SetAcceptCharset(value);
         else if (name == "sslcipherlist")
@@ -1158,6 +1161,7 @@ bool CCurlFile::Open(const CURL& url)
                    m_failOnError && !CServiceBroker::GetLogging().CanLogComponent(LOGCURL));
   SetRequestHeaders(m_state);
   m_state->m_sendRange = m_seekable;
+  m_state->m_reconnect = m_reconnect;
   m_state->m_bRetry = m_allowRetry;
 
   m_httpresponse = m_state->Connect(m_bufferSize);
@@ -1761,6 +1765,7 @@ ssize_t CCurlFile::CReadState::Read(void* lpBuf, size_t uiBufSize)
 int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
 {
   int retry = 0;
+  m_noRangeRetry = false; // reset per FillBuffer; true only on a 416-retry path
   fd_set fdread;
   fd_set fdwrite;
   fd_set fdexcep;
@@ -1834,14 +1839,20 @@ int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
             else if ( (msg->data.result == CURLE_HTTP_RANGE_ERROR              ||
                        httpCode == 416 /* = Requested Range Not Satisfiable */ ||
                        httpCode == 406 /* = Not Acceptable (fixes issues with non compliant HDHomerun servers */) &&
-                       m_bFirstLoop                                   &&
+                       ((m_bFirstLoop                                   &&
                        m_filePos == 0                                 &&
-                       m_sendRange)
+                       m_sendRange) || m_reconnect))
             {
-              // If server returns a (possible) range error, disable range and retry (handled below)
+              // m_reconnect (URL "reconnect=1" option) lets a live/timeshift reconnect retry
+              // at m_filePos != 0 instead of tearing the stream down; byte-0 keeps the
+              // legacy range-drop. Do NOT latch m_sendRange=false here: latching it would
+              // block re-entry and cap retries at ~1 (m_curlretries unused).
               bRetryNow = true;
               bError = true;
-              m_sendRange = false;
+              if (m_filePos == 0)
+                m_sendRange = false;      // byte-0 initial-open: retry without range (legacy)
+              else
+                m_noRangeRetry = true;    // reconnect: neutralize stale resume in SetResume()
             }
             else
             {

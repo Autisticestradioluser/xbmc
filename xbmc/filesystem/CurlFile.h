@@ -119,6 +119,8 @@ namespace XFILE
           bool m_sendRange;
           bool m_bLastError;
           bool m_bRetry;
+          bool m_reconnect;            // copy of CCurlFile::m_reconnect, for CReadState
+          bool m_noRangeRetry = false; // 416-retry path only: neutralize stale resume in SetResume()
 
           char* m_readBuffer;
 
@@ -190,6 +192,7 @@ namespace XFILE
       bool m_skipshout;
       bool m_postdataset;
       bool m_allowRetry;
+      bool m_reconnect = false; // set from the URL "reconnect=1" option (ParseAndCorrectUrl)
       bool m_verifyPeer = true;
       bool m_failOnError = true;
       curl_slist* m_dnsCacheList = nullptr;
