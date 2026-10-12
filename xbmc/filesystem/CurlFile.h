@@ -119,7 +119,7 @@ namespace XFILE
           bool m_sendRange;
           bool m_bLastError;
           bool m_bRetry;
-          bool m_reconnect;            // copy of CCurlFile::m_reconnect, for CReadState
+          bool m_reconnect = false;            // copy of CCurlFile::m_reconnect, for CReadState
           bool m_noRangeRetry = false; // 416-retry path only: neutralize stale resume in SetResume()
 
           char* m_readBuffer;
