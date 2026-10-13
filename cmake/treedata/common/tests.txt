@@ -26,6 +26,7 @@ xbmc/games/controllers/test       test/games/controllers
 xbmc/games/dialogs/disc/test      test/games/dialogs/disc
 xbmc/guilib/test                  test/guilib
 xbmc/imagefiles/test              test/imagefiles
+xbmc/input/test                   test/input
 xbmc/input/keyboard/test          test/input/keyboard
 xbmc/input/keymaps/test           test/input/keymaps
 xbmc/interfaces/json-rpc/test     test/jsonrpc
@@ -34,6 +35,7 @@ xbmc/music/tags/test              test/music_tags
 xbmc/music/test                   test/music
 xbmc/network/test                 test/network
 xbmc/pictures/metadata/test       test/pictures/metadata
+xbmc/peripherals/test             test/peripherals
 xbmc/playlists/test               test/playlists
 xbmc/pvr/channels/test            test/pvrchannels
 xbmc/pvr/epg/test                 test/pvrepg
