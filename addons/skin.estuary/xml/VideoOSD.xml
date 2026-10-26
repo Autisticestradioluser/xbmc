@@ -17,8 +17,8 @@
 		<include condition="Skin.HasSetting(touchmode)">TouchBackOSDButton</include>
 		<control type="group">
 			<include>Animation_BottomSlide</include>
-			<bottom>0</bottom>
-			<height>180</height>
+			<bottom>80</bottom>
+			<height>200</height>
 			<visible>![Window.IsVisible(SliderDialog) | Window.IsVisible(1110) | Window.IsVisible(osdaudiosettings) | Window.IsVisible(osdvideosettings) | Window.IsVisible(VideoBookmarks) | Window.IsVisible(playerprocessinfo) | Window.IsVisible(osdcmssettings) | Window.IsVisible(PVROSDChannels) | Window.IsVisible(pvrchannelguide)]</visible>
 			<animation effect="fade" time="200">VisibleChange</animation>
 			<control type="label">
@@ -36,10 +36,10 @@
 				<include>Animation_BottomSlide</include>
 				<control type="grouplist" id="201">
 					<left>20</left>
-					<top>90</top>
+					<top>50</top>
 					<width>100%</width>
 					<height>135</height>
-					<itemgap>10</itemgap>
+					<itemgap>12</itemgap>
 					<scrolltime tween="sine">200</scrolltime>
 					<orientation>horizontal</orientation>
 					<onup>87</onup>
@@ -59,17 +59,17 @@
 						</include>
 						<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 						<onclick condition="!Player.Paused">PlayerControl(Rewind)</onclick>
-						<visible>Player.SeekEnabled + !VideoPlayer.Content(livetv)</visible>
+						<visible>Player.SeekEnabled + [PVR.IsTimeShift | !VideoPlayer.Content(livetv)]</visible>
 					</control>
 					<control type="group" id="698">
-						<width>76</width>
-						<height>76</height>
+						<width>84</width>
+						<height>84</height>
 						<visible>Player.PauseEnabled</visible>
 						<control type="button" id="602">
 							<left>0</left>
 							<top>0</top>
-							<width>74</width>
-							<height>74</height>
+							<width>82</width>
+							<height>82</height>
 							<label></label>
 							<font></font>
 							<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
@@ -83,9 +83,9 @@
 						<control type="image">
 							<left>0</left>
 							<top>0</top>
-							<width>74</width>
-							<height>74</height>
-							<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(602)">Conditional</animation>
+							<width>82</width>
+							<height>82</height>
+							<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(602)">Conditional</animation>
 							<texture colordiffuse="white">$VAR[PlayerControlsPlayImageVar]</texture>
 						</control>
 					</control>
@@ -101,7 +101,7 @@
 						</include>
 						<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 						<onclick condition="!Player.Paused">PlayerControl(Forward)</onclick>
-						<visible>Player.SeekEnabled + !VideoPlayer.Content(livetv)</visible>
+						<visible>Player.SeekEnabled + [PVR.IsTimeShift | !VideoPlayer.Content(livetv)]</visible>
 					</control>
 					<control type="radiobutton" id="607">
 						<include content="OSDButton">
@@ -116,11 +116,11 @@
 						<textureradioofffocus colordiffuse="white">osd/fullscreen/buttons/record.png</textureradioofffocus>
 						<textureradiooffnofocus>osd/fullscreen/buttons/record.png</textureradiooffnofocus>
 						<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
-						<width>76</width>
-						<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
-						<height>76</height>
-						<radiowidth>74</radiowidth>
-						<radioheight>74</radioheight>
+						<width>84</width>
+						<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
+						<height>84</height>
+						<radiowidth>82</radiowidth>
+						<radioheight>82</radioheight>
 						<font></font>
 						<texturenofocus />
 						<radioposx>1</radioposx>
@@ -133,11 +133,11 @@
 				</control>
 				<control type="grouplist" id="202">
 					<right>20</right>
-					<top>90</top>
+					<top>50</top>
 					<width>1800</width>
 					<height>135</height>
 					<align>right</align>
-					<itemgap>10</itemgap>
+					<itemgap>12</itemgap>
 					<scrolltime tween="sine">200</scrolltime>
 					<orientation>horizontal</orientation>
 					<onup>87</onup>
@@ -223,7 +223,7 @@
 				</control>
 			</control>
 			<control type="group" id="6000">
-				<top>60</top>
+				<top>160</top>
 				<animation type="WindowOpen" condition="!Window.IsVisible(fullscreeninfo)" reversible="false">
 					<effect type="fade" start="0" end="100" time="300"/>
 					<effect type="slide" start="0,200" end="0,0" time="300" tween="cubic" easing="out" />

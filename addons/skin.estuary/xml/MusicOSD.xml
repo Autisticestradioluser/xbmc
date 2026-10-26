@@ -17,8 +17,8 @@
 		<include condition="Skin.HasSetting(touchmode)">TouchBackOSDButton</include>
 		<control type="group" id="200">
 			<include>Animation_BottomSlide</include>
-			<bottom>0</bottom>
-			<height>120</height>
+			<bottom>60</bottom>
+			<height>140</height>
 			<include>Animation_BottomSlide</include>
 			<visible>!Window.IsActive(osdaudiosettings) + !Window.IsActive(osdvideosettings) + !Window.IsActive(playerprocessinfo)</visible>
 			<animation type="Visible" reversible="false">
@@ -31,10 +31,10 @@
 			</animation>
 			<control type="grouplist" id="201">
 				<left>20</left>
-				<top>30</top>
+				<top>-5</top>
 				<width>100%</width>
 				<height>135</height>
-				<itemgap>10</itemgap>
+				<itemgap>12</itemgap>
 				<scrolltime tween="sine">200</scrolltime>
 				<orientation>horizontal</orientation>
 				<onup>87</onup>
@@ -54,17 +54,17 @@
 					</include>
 					<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 					<onclick condition="!Player.Paused">PlayerControl(Rewind)</onclick>
-					<visible>Player.SeekEnabled + !MusicPlayer.Content(livetv)</visible>
+					<visible>Player.SeekEnabled + [PVR.IsTimeShift | !MusicPlayer.Content(livetv)]</visible>
 				</control>
 				<control type="group" id="698">
-					<width>76</width>
-					<height>76</height>
+					<width>84</width>
+					<height>84</height>
 					<visible>Player.PauseEnabled</visible>
 					<control type="button" id="602">
 						<left>0</left>
 						<top>0</top>
-						<width>74</width>
-						<height>74</height>
+						<width>82</width>
+						<height>82</height>
 						<label></label>
 						<font></font>
 						<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
@@ -78,9 +78,9 @@
 					<control type="image">
 						<left>0</left>
 						<top>0</top>
-						<width>74</width>
-						<height>74</height>
-						<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(602)">Conditional</animation>
+						<width>82</width>
+						<height>82</height>
+						<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(602)">Conditional</animation>
 						<texture colordiffuse="white">$VAR[PlayerControlsPlayImageVar]</texture>
 					</control>
 				</control>
@@ -96,7 +96,7 @@
 					</include>
 					<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 					<onclick condition="!Player.Paused">PlayerControl(Forward)</onclick>
-					<visible>Player.SeekEnabled + !MusicPlayer.Content(livetv)</visible>
+					<visible>Player.SeekEnabled + [PVR.IsTimeShift | !MusicPlayer.Content(livetv)]</visible>
 				</control>
 				<control type="radiobutton" id="607">
 					<include content="OSDButton">
@@ -111,11 +111,11 @@
 					<textureradioofffocus colordiffuse="white">osd/fullscreen/buttons/record.png</textureradioofffocus>
 					<textureradiooffnofocus>osd/fullscreen/buttons/record.png</textureradiooffnofocus>
 					<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
-					<width>76</width>
-					<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
-					<height>76</height>
-					<radiowidth>74</radiowidth>
-					<radioheight>74</radioheight>
+					<width>84</width>
+					<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
+					<height>84</height>
+					<radiowidth>82</radiowidth>
+					<radioheight>82</radioheight>
 					<font></font>
 					<texturenofocus />
 					<radioposx>1</radioposx>
@@ -128,11 +128,11 @@
 			</control>
 			<control type="grouplist" id="202">
 				<right>20</right>
-				<top>30</top>
+				<top>-5</top>
 				<width>1850</width>
 				<height>135</height>
 				<align>right</align>
-				<itemgap>10</itemgap>
+				<itemgap>12</itemgap>
 				<scrolltime tween="sine">200</scrolltime>
 				<orientation>horizontal</orientation>
 				<onup>87</onup>
@@ -178,14 +178,14 @@
 					<onclick>SetRating</onclick>
 				</control>
 				<control type="group" id="699">
-					<width>76</width>
-					<height>76</height>
+					<width>84</width>
+					<height>84</height>
 					<visible>![MusicPlayer.Content(LiveTV) | MusicPartyMode.Enabled]</visible>
 					<control type="button" id="70053">
 						<left>0</left>
 						<top>0</top>
-						<width>74</width>
-						<height>74</height>
+						<width>82</width>
+						<height>82</height>
 						<label></label>
 						<font></font>
 						<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
@@ -199,9 +199,9 @@
 					<control type="image">
 						<left>0</left>
 						<top>0</top>
-						<width>74</width>
-						<height>74</height>
-						<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(70053)">Conditional</animation>
+						<width>82</width>
+						<height>82</height>
+						<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back" condition="Control.HasFocus(70053)">Conditional</animation>
 						<texture colordiffuse="white">$VAR[PlayerControlsRepeatImageVar]</texture>
 					</control>
 				</control>
@@ -213,11 +213,11 @@
 					<textureradioondisabled colordiffuse="disabled">osd/fullscreen/buttons/random-on.png</textureradioondisabled>
 					<textureradiooffdisabled colordiffuse="disabled">osd/fullscreen/buttons/random-off.png</textureradiooffdisabled>
 					<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
-					<width>76</width>
-					<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
-					<height>76</height>
-					<radiowidth>74</radiowidth>
-					<radioheight>74</radioheight>
+					<width>84</width>
+					<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
+					<height>84</height>
+					<radiowidth>82</radiowidth>
+					<radioheight>82</radioheight>
 					<font></font>
 					<texturenofocus />
 					<radioposx>1</radioposx>

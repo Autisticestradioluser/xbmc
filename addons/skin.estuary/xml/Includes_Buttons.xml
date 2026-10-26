@@ -8,11 +8,11 @@
 		<textureradioondisabled colordiffuse="disabled">$PARAM[texture]</textureradioondisabled>
 		<textureradiooffdisabled colordiffuse="disabled">$PARAM[texture]</textureradiooffdisabled>
 		<texturefocus colordiffuse="button_focus">osd/fullscreen/buttons/button-fo.png</texturefocus>
-		<width>76</width>
-		<animation center="38,38" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
-		<height>76</height>
-		<radiowidth>74</radiowidth>
-		<radioheight>74</radioheight>
+		<width>84</width>
+		<animation center="42,42" effect="zoom" end="100" reversible="false" start="95" time="480" tween="back">Focus</animation>
+		<height>84</height>
+		<radiowidth>82</radiowidth>
+		<radioheight>82</radioheight>
 		<font></font>
 		<texturenofocus />
 		<radioposx>1</radioposx>
