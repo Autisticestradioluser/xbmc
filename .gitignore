@@ -269,3 +269,4 @@ exclude_dll.txt
 
 # clangd index
 .cache/
+addons/kodi-dev-kit/include/versions.h
