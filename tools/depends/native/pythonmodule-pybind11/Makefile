@@ -10,7 +10,7 @@ all: .installed-$(PLATFORM)
 
 $(artifact):
 	mkdir -p $(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages
-	PYTHONPATH="$(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages" $(NATIVEPREFIX)/bin/python3 -m pip install --ignore-installed $(LIBNAME)==$(VERSION)
+	PYTHONPATH="$(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages" $(NATIVEPREFIX)/bin/python3 -m pip install --ignore-installed --target=$(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages $(LIBNAME)==$(VERSION)
 
 .installed-$(PLATFORM): $(artifact)
 	touch $@
