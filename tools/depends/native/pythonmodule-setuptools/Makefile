@@ -10,6 +10,7 @@ artifact=$(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages/setupt
 all: .installed-$(PLATFORM)
 
 $(artifact):
+	mkdir -p $(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages
 	PYTHONPATH="$(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages" $(NATIVEPREFIX)/bin/python3 -m pip install --ignore-installed setuptools==$(VERSION)
 	cd $(NATIVEPREFIX)/lib/python${NATIVE_PYTHON_VERSION}/site-packages; patch -p1 -i $(abs_top_srcdir)/native/pythonmodule-setuptools/01-distutils-flag.patch
 
