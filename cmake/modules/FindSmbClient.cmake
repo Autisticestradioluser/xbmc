@@ -34,6 +34,11 @@ if(NOT TARGET ${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME})
         set(PC_SMBCLIENT_LINK_LIBRARIES ${SMBCLIENT_LINK_LIBRARIES})
       endif()
 
+      # smbclient statically links gnutls (which needs nettle/hogweed/gmp/zlib)
+      # plus zlib, iconv, crypto from its own Libs.private. pkg_check_modules only
+      # picks up public Libs:, so add the private deps explicitly for static linking.
+      list(APPEND PC_SMBCLIENT_LINK_LIBRARIES gnutls nettle hogweed gmp z iconv)
+
       # pkgconfig sets SMBCLIENT_INCLUDEDIR, map this to our "standard" variable name
       set(SMBCLIENT_INCLUDE_DIR ${SMBCLIENT_INCLUDEDIR})
       set(SMBCLIENT_VERSION ${PC_SMBCLIENT_VERSION})
