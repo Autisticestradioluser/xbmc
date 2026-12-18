@@ -60,6 +60,44 @@ void CPlayerUtils::AdvanceTempoStep(const std::shared_ptr<CApplicationPlayer>& a
   }
 }
 
+void CPlayerUtils::AdvancePlaySpeedStep(const std::shared_ptr<CApplicationPlayer>& appPlayer,
+                                        PlaySpeedStepChange change)
+{
+  float speed = appPlayer->GetPlaySpeed();
+
+  if (appPlayer->IsPlayingAudio())
+  {
+    // audio players only implement integer multipliers (PAPlayer truncates
+    // fractional speeds internally), keep doubling for them
+    if (change == PlaySpeedStepChange::DECREASE && speed == 1.0f)
+      speed = -2.0f;
+    else if (speed < 0.0f)
+      speed *= (change == PlaySpeedStepChange::INCREASE) ? 0.5f : 2.0f;
+    else
+      speed *= (change == PlaySpeedStepChange::INCREASE) ? 2.0f : 0.5f;
+
+    if (speed == -1.0f)
+      speed = 1.0f;
+  }
+  else
+  {
+    // Step in 0.5x increments. Speeds strictly between -1.5x and 1.0x are not part of
+    // the ladder (0.5x is owned by the slowmo toggle), step over that dead zone.
+    speed += (change == PlaySpeedStepChange::INCREASE) ? 0.5f : -0.5f;
+    if (speed > -1.5f && speed < 1.0f)
+      speed = (change == PlaySpeedStepChange::INCREASE) ? 1.0f : -1.5f;
+    // 1.5x lies inside the engine's tempo range and keeps audio playing only when
+    // the tempo machinery is available - step over it otherwise
+    else if (speed == 1.5f && !appPlayer->SupportsTempo())
+      speed = (change == PlaySpeedStepChange::INCREASE) ? 2.0f : 1.0f;
+  }
+
+  if (speed > 32.0f || speed < -32.0f)
+    speed = 1.0f;
+
+  appPlayer->SetPlaySpeed(speed);
+}
+
 std::vector<std::string> CPlayerUtils::GetPlayersForItem(const CFileItem& item)
 {
   const CPlayerCoreFactory& playerCoreFactory{CServiceBroker::GetPlayerCoreFactory()};

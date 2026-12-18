@@ -1336,23 +1336,10 @@ bool CApplication::OnAction(const CAction &action)
     {
       if (action.GetID() == ACTION_PLAYER_FORWARD || action.GetID() == ACTION_PLAYER_REWIND)
       {
-        float playSpeed = appPlayer->GetPlaySpeed();
-
-        if (action.GetID() == ACTION_PLAYER_REWIND && (playSpeed == 1)) // Enables Rewinding
-          playSpeed *= -2;
-        else if (action.GetID() == ACTION_PLAYER_REWIND && playSpeed > 1) //goes down a notch if you're FFing
-          playSpeed /= 2;
-        else if (action.GetID() == ACTION_PLAYER_FORWARD && playSpeed < 1) //goes up a notch if you're RWing
-          playSpeed /= 2;
-        else
-          playSpeed *= 2;
-
-        if (action.GetID() == ACTION_PLAYER_FORWARD && playSpeed == -1) //sets iSpeed back to 1 if -1 (didn't plan for a -1)
-          playSpeed = 1;
-        if (playSpeed > 32 || playSpeed < -32)
-          playSpeed = 1;
-
-        appPlayer->SetPlaySpeed(playSpeed);
+        CPlayerUtils::AdvancePlaySpeedStep(
+            appPlayer, action.GetID() == ACTION_PLAYER_FORWARD
+                           ? PlaySpeedStepChange::INCREASE
+                           : PlaySpeedStepChange::DECREASE);
         return true;
       }
       else if ((action.GetAmount() || appPlayer->GetPlaySpeed() != 1) &&

@@ -21,12 +21,20 @@ enum class TempoStepChange
   DECREASE,
 };
 
+enum class PlaySpeedStepChange
+{
+  INCREASE,
+  DECREASE,
+};
+
 class CPlayerUtils
 {
 public:
   static bool IsItemPlayable(const CFileItem& item);
   static void AdvanceTempoStep(const std::shared_ptr<CApplicationPlayer>& appPlayer,
                                TempoStepChange change);
+  static void AdvancePlaySpeedStep(const std::shared_ptr<CApplicationPlayer>& appPlayer,
+                                   PlaySpeedStepChange change);
 
   /*!
    \brief Get the players available for the given file item.

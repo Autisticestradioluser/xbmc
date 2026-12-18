@@ -1004,3 +1004,9 @@ msgstr ""
 msgctxt "#31615"
 msgid "Subtitle language"
 msgstr ""
+
+#: /xml/Variables.xml
+#. Label for the slow motion playback toggle button
+msgctxt "#31616"
+msgid "Slow motion"
+msgstr ""

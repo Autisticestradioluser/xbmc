@@ -224,7 +224,7 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
       float speed = m_appPlayer->GetPlaySpeed();
       if (speed == 1.0f)
         speed = m_appPlayer->GetPlayTempo();
-      value = StringUtils::Format("{:.2f}", speed);
+      value = StringUtils::Format("{:g}", speed);
       return true;
     }
     case PLAYER_TIME:
@@ -258,9 +258,9 @@ bool CPlayerGUIInfo::GetLabel(std::string& value,
     {
       float speed = m_appPlayer->GetPlaySpeed();
       if (speed != 1.0f)
-        value = StringUtils::Format("{} ({}x)",
+        value = StringUtils::Format("{} ({:g}x)",
                                     GetCurrentPlayTime(static_cast<TIME_FORMAT>(info.GetData1())),
-                                    static_cast<int>(speed));
+                                    speed);
       else
         value = GetCurrentPlayTime(TIME_FORMAT_GUESS);
       return true;
@@ -514,7 +514,7 @@ bool CPlayerGUIInfo::GetBool(bool& value,
       value = m_appPlayer->GetPlaySpeed() < 0.0f;
       return true;
     case PLAYER_FORWARDING:
-      value = m_appPlayer->GetPlaySpeed() > 1.5f;
+      value = m_appPlayer->GetPlaySpeed() > 1.0f;
       return true;
     case PLAYER_REWINDING_2x:
       value = m_appPlayer->GetPlaySpeed() == -2;

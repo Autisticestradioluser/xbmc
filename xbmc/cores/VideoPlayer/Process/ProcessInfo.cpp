@@ -743,7 +743,8 @@ float CProcessInfo::GetNewTempo()
 
 float CProcessInfo::MinTempoPlatform()
 {
-  return 0.75f;
+  // ffmpeg's atempo filter used for tempo playback supports factors down to 0.5
+  return 0.5f;
 }
 
 float CProcessInfo::MaxTempoPlatform()
@@ -753,7 +754,7 @@ float CProcessInfo::MaxTempoPlatform()
 
 bool CProcessInfo::IsTempoAllowed(float tempo)
 {
-  if (tempo > MinTempoPlatform() &&
+  if (tempo >= MinTempoPlatform() &&
       (tempo < MaxTempoPlatform() ||
        tempo < CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_maxTempo + 0.05f))
     return true;

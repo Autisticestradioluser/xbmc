@@ -169,25 +169,25 @@ static int PlayerControl(const std::vector<std::string>& params)
   {
     if (appPlayer->IsPlaying() && !appPlayer->IsPaused())
     {
-      float playSpeed = appPlayer->GetPlaySpeed();
-
-      if (paramlow == "rewind" && playSpeed == 1) // Enables Rewinding
-        playSpeed *= -2;
-      else if (paramlow == "rewind" && playSpeed > 1) //goes down a notch if you're FFing
-        playSpeed /= 2;
-      else if (paramlow == "forward" && playSpeed < 1) //goes up a notch if you're RWing
-      {
-        playSpeed /= 2;
-        if (playSpeed == -1)
-          playSpeed = 1;
-      }
+      CPlayerUtils::AdvancePlaySpeedStep(appPlayer, paramlow == "forward"
+                                                         ? PlaySpeedStepChange::INCREASE
+                                                         : PlaySpeedStepChange::DECREASE);
+    }
+  }
+  else if (paramlow == "slowmo")
+  {
+    if (appPlayer->SupportsTempo() && appPlayer->IsPlaying() && !appPlayer->IsPaused())
+    {
+      if (appPlayer->GetPlaySpeed() == 1.0f && appPlayer->GetPlayTempo() == 0.5f)
+        appPlayer->SetTempo(1.0f);
       else
-        playSpeed *= 2;
-
-      if (playSpeed > 32 || playSpeed < -32)
-        playSpeed = 1;
-
-      appPlayer->SetPlaySpeed(playSpeed);
+      {
+        // normalize to 1x first: engaging tempo from a trickplay speed would
+        // leave VideoPlayer reporting the old speed while playing 0.5x
+        if (appPlayer->GetPlaySpeed() != 1.0f)
+          appPlayer->SetPlaySpeed(1.0f);
+        appPlayer->SetTempo(0.5f);
+      }
     }
   }
   else if (paramlow == "tempoup" || paramlow == "tempodown")
