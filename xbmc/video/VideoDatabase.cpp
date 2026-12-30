@@ -4996,6 +4996,55 @@ bool CVideoDatabase::GetFileMetadataForPath(const std::string& strPath,
   return false;
 }
 
+bool CVideoDatabase::GetFileStatesForPathPrefix(const std::string& strPathPrefix,
+                                                std::map<std::string, VideoFileState>& states)
+{
+  try
+  {
+    if (nullptr == m_pDB)
+      return false;
+    if (nullptr == m_pDS)
+      return false;
+
+    m_pDS->query(PrepareSQL("SELECT path.strPath, files.strFilename, files.playCount, "
+                            "bookmark.timeInSeconds, bookmark.totalTimeInSeconds, "
+                            "bookmark.playerState, bookmark.player "
+                            "FROM files "
+                            "  JOIN path ON files.idPath = path.idPath "
+                            "  LEFT JOIN bookmark ON files.idFile = bookmark.idFile "
+                            "    AND bookmark.type = %i "
+                            "WHERE path.strPath LIKE '%s%%'",
+                            static_cast<int>(CBookmark::RESUME), strPathPrefix.c_str()));
+
+    while (!m_pDS->eof())
+    {
+      const std::string path = m_pDS->fv(0).get_asString();
+      const std::string fileName = m_pDS->fv(1).get_asString();
+      VideoFileState& state{states[URIUtils::AddFileToFolder(path, fileName)]};
+      state.playCount = m_pDS->fv(2).get_asInt();
+
+      if (!m_pDS->fv(3).get_isNull())
+      {
+        state.resumePoint.timeInSeconds = m_pDS->fv(3).get_asDouble();
+        state.resumePoint.totalTimeInSeconds = m_pDS->fv(4).get_asDouble();
+        state.resumePoint.playerState = m_pDS->fv(5).get_asString();
+        state.resumePoint.player = m_pDS->fv(6).get_asString();
+        state.resumePoint.type = CBookmark::RESUME;
+      }
+
+      m_pDS->next();
+    }
+
+    m_pDS->close();
+    return true;
+  }
+  catch (...)
+  {
+    CLog::LogF(LOGERROR, "({}) failed", strPathPrefix);
+  }
+  return false;
+}
+
 bool CVideoDatabase::GetResumePoint(CVideoInfoTag& tag)
 {
   if (tag.m_iFileId < 0)

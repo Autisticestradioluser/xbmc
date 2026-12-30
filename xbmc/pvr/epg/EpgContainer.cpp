@@ -10,6 +10,7 @@
 
 #include "ServiceBroker.h"
 #include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/pvr/pvr_channels.h" // PVR_CHANNEL_INVALID_UID
+#include "pvr/PVRCachedImages.h"
 #include "pvr/PVRManager.h"
 #include "pvr/epg/Epg.h"
 #include "pvr/epg/EpgChannelData.h"
@@ -25,6 +26,7 @@
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/SystemClock.h"
+#include "utils/StringUtils.h"
 #include "utils/log.h"
 
 #include <algorithm>
@@ -32,6 +34,9 @@
 #include <mutex>
 #include <numeric>
 #include <ranges>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -136,12 +141,6 @@ std::shared_ptr<CPVREpgDatabase> CPVREpgContainer::GetEpgDatabase() const
     m_database->Open();
 
   return m_database;
-}
-
-int CPVREpgContainer::NextEpgId()
-{
-  std::unique_lock lock(m_critSection);
-  return ++m_iNextEpgId;
 }
 
 void CPVREpgContainer::Start()
@@ -605,6 +604,27 @@ void CPVREpgContainer::InsertFromDB(const std::shared_ptr<CPVREpg>& newEpg)
   }
 }
 
+namespace
+{
+bool IsEpgReusableForChannel(const CPVREpg& epg, const CPVREpgChannelData& channelData)
+{
+  const std::shared_ptr<CPVREpgChannelData> data = epg.GetChannelData();
+  if (!data)
+    return false;
+
+  if (data->ClientId() == PVR_CLIENT_INVALID_UID ||
+      data->UniqueClientChannelId() == PVR_CHANNEL_INVALID_UID)
+  {
+    // EPG loaded from the database, not yet bound to a channel. Bind it only to the channel
+    // it was created for; a different name means the id was recycled for another channel.
+    return StringUtils::EqualsNoCase(epg.Name(), channelData.ChannelName());
+  }
+
+  return data->ClientId() == channelData.ClientId() &&
+         data->UniqueClientChannelId() == channelData.UniqueClientChannelId();
+}
+} // unnamed namespace
+
 std::shared_ptr<CPVREpg> CPVREpgContainer::CreateChannelEpg(
     int iEpgId,
     const std::string& strScraperName,
@@ -616,21 +636,52 @@ std::shared_ptr<CPVREpg> CPVREpgContainer::CreateChannelEpg(
   LoadFromDatabase();
 
   if (iEpgId > 0)
+  {
     epg = GetById(iEpgId);
+    if (epg && !IsEpgReusableForChannel(*epg, *channelData))
+    {
+      // An EPG with this id already exists for another channel (e.g. the id was reused after
+      // the original EPG table was deleted). Never share an EPG across channels; allocate a
+      // new id for this channel instead. CPVRChannel::CreateEPG adopts and persists the new id.
+      CLog::LogF(LOGWARNING,
+                 "EPG id {} of channel '{}' (client {}) is already used by channel '{}' (client "
+                 "{}); allocating a new EPG id",
+                 iEpgId, channelData->ChannelName(), channelData->ClientId(), epg->Name(),
+                 epg->GetChannelData()->ClientId());
+      epg.reset();
+      iEpgId = 0;
+    }
+  }
 
   if (!epg)
   {
-    if (iEpgId <= 0)
-      iEpgId = NextEpgId();
+    for (;;)
+    {
+      if (iEpgId <= 0)
+      {
+        std::unique_lock lock(m_critSection);
+        do
+        {
+          iEpgId = ++m_iNextEpgId;
+        } while (m_epgIdToEpgMap.contains(iEpgId));
+      }
 
-    epg = std::make_shared<CPVREpg>(iEpgId, channelData->ChannelName(), strScraperName, channelData,
-                                    GetEpgDatabase());
+      epg = std::make_shared<CPVREpg>(iEpgId, channelData->ChannelName(), strScraperName,
+                                      channelData, GetEpgDatabase());
 
-    std::unique_lock lock(m_critSection);
-    m_epgIdToEpgMap.try_emplace(iEpgId, epg);
-    m_channelUidToEpgMap.try_emplace(
-        {channelData->ClientId(), channelData->UniqueClientChannelId()}, epg);
-    epg->Events().Subscribe(this, [this](const PVREvent& event) { Notify(event); });
+      std::unique_lock lock(m_critSection);
+      if (m_epgIdToEpgMap.try_emplace(iEpgId, epg).second)
+      {
+        m_channelUidToEpgMap.try_emplace(
+            {channelData->ClientId(), channelData->UniqueClientChannelId()}, epg);
+        epg->Events().Subscribe(this, [this](const PVREvent& event) { Notify(event); });
+        break;
+      }
+
+      // The id was taken concurrently; retry with a fresh id.
+      epg.reset();
+      iEpgId = 0;
+    }
   }
   else if (epg->ChannelID() == -1)
   {
@@ -1027,16 +1078,45 @@ int CPVREpgContainer::CleanupCachedImages()
   const std::map<int, std::shared_ptr<CPVREpg>> epgIdToEpgMap = m_epgIdToEpgMap;
   m_critSection.unlock();
 
-  int cleanedImages = 0;
+  // The cached images of all EPGs are fetched in one query and grouped by owner
+  // ("epgtag_<id>"); only the EPGs that actually have cached images need their icon
+  // paths looked up. Querying the texture database per EPG took minutes with thousands
+  // of EPGs.
+  CPVRCachedImages cachedImages;
+  const std::vector<PVRImageEntry> images = cachedImages.GetImagesByOwnerPrefix("epgtag_");
+  if (images.empty())
+    return 0;
+
+  std::unordered_map<std::string, std::vector<const PVRImageEntry*>> imagesByOwner;
+  for (const auto& image : images)
+    imagesByOwner[image.owner].push_back(&image);
+
+  std::vector<PVRImageEntry> staleImages;
   for (const auto& [_, epg] : epgIdToEpgMap)
   {
     // With thousands of channels this takes minutes, and PVR manager can't stop until it returns
     if (!CServiceBroker::GetPVRManager().IsStarted())
       break;
 
-    cleanedImages += epg->CleanupCachedImages(database);
+    const std::string owner =
+        StringUtils::Format(CPVREpgInfoTag::IMAGE_OWNER_PATTERN, epg->EpgID());
+    const auto imagesOfOwner = imagesByOwner.find(owner);
+    if (imagesOfOwner == imagesByOwner.cend())
+      continue;
+
+    std::vector<std::string> urlsToCheck;
+    database->GetAllIconPaths(epg->EpgID(), urlsToCheck);
+    database->GetAllParentalRatingIconPaths(epg->EpgID(), urlsToCheck);
+
+    const std::unordered_set<std::string_view> urls(urlsToCheck.begin(), urlsToCheck.end());
+    for (const PVRImageEntry* image : imagesOfOwner->second)
+    {
+      if (!urls.contains(image->url))
+        staleImages.push_back(*image);
+    }
   }
-  return cleanedImages;
+
+  return cachedImages.ClearImages(staleImages);
 }
 
 std::vector<std::shared_ptr<CPVREpgSearchFilter>> CPVREpgContainer::GetSavedSearches(

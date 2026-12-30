@@ -59,7 +59,7 @@
 						</include>
 						<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 						<onclick condition="!Player.Paused">PlayerControl(Rewind)</onclick>
-						<visible>Player.SeekEnabled + [PVR.IsTimeShift | !VideoPlayer.Content(livetv)]</visible>
+						<visible>Player.SeekEnabled</visible>
 					</control>
 					<control type="group" id="698">
 						<width>84</width>
@@ -113,7 +113,7 @@
 						<selected>Player.IsTempo + String.IsEqual(Player.PlaySpeed,0.5)</selected>
 						<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 						<onclick condition="!Player.Paused">PlayerControl(slowmo)</onclick>
-						<visible>Player.SeekEnabled + Player.SupportsTempo + [PVR.IsTimeShift | !VideoPlayer.Content(livetv)]</visible>
+						<visible>Player.SeekEnabled + Player.SupportsTempo</visible>
 					</control>
 					<control type="radiobutton" id="606">
 						<include content="OSDButton">
@@ -121,7 +121,7 @@
 						</include>
 						<onclick condition="Player.Paused">PlayerControl(Play)</onclick>
 						<onclick condition="!Player.Paused">PlayerControl(Forward)</onclick>
-						<visible>Player.SeekEnabled + [PVR.IsTimeShift | !VideoPlayer.Content(livetv)]</visible>
+						<visible>Player.SeekEnabled</visible>
 					</control>
 					<control type="radiobutton" id="607">
 						<include content="OSDButton">

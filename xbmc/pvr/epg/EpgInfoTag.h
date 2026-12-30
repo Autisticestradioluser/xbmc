@@ -332,7 +332,7 @@ public:
    * @brief Get the parental rating icon path of this event.
    * @return Path to the parental rating icon.
    */
-  const std::string& ParentalRatingIcon() const { return m_parentalRatingIcon.GetLocalImage(); }
+  std::string ParentalRatingIcon() const { return m_parentalRatingIcon.GetLocalImage(); }
 
   /*!
    * @brief Get the parental rating icon path of this event as given by the client.

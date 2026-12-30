@@ -14,21 +14,20 @@
 
 using namespace PVR;
 
-CPVRCachedImage::CPVRCachedImage(const std::string& owner) : m_owner(owner)
+CPVRCachedImage::CPVRCachedImage(std::string_view owner) : m_owner(owner)
 {
 }
 
-CPVRCachedImage::CPVRCachedImage(const std::string& clientImage, const std::string& owner)
+CPVRCachedImage::CPVRCachedImage(const std::string& clientImage, std::string_view owner)
   : m_clientImage(clientImage),
     m_owner(owner)
 {
-  UpdateLocalImage();
 }
 
 bool CPVRCachedImage::operator==(const CPVRCachedImage& right) const
 {
-  return (this == &right) || (m_clientImage == right.m_clientImage &&
-                              m_localImage == right.m_localImage && m_owner == right.m_owner);
+  return (this == &right) ||
+         (m_clientImage == right.m_clientImage && m_owner == right.m_owner);
 }
 
 void CPVRCachedImage::SetClientImage(const std::string& image)
@@ -46,22 +45,18 @@ void CPVRCachedImage::SetClientImage(const std::string& image)
   }
 
   m_clientImage = image;
-  UpdateLocalImage();
 }
 
 void CPVRCachedImage::SetOwner(std::string_view owner)
 {
   if (m_owner != owner)
-  {
     m_owner = owner;
-    UpdateLocalImage();
-  }
 }
 
-void CPVRCachedImage::UpdateLocalImage()
+std::string CPVRCachedImage::GetLocalImage() const
 {
   if (m_clientImage.empty())
-    m_localImage.clear();
-  else
-    m_localImage = IMAGE_FILES::URLFromFile(m_clientImage, m_owner);
+    return {};
+
+  return IMAGE_FILES::URLFromFile(m_clientImage, std::string(m_owner));
 }

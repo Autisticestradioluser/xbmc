@@ -32,6 +32,19 @@ using namespace PVR;
 
 const std::string CPVRChannel::IMAGE_OWNER_PATTERN = "pvrchannel_{}";
 
+namespace
+{
+
+const std::string& GetImageOwner(bool bRadio)
+{
+  static const std::string ownerTv = StringUtils::Format(CPVRChannel::IMAGE_OWNER_PATTERN, "tv");
+  static const std::string ownerRadio =
+      StringUtils::Format(CPVRChannel::IMAGE_OWNER_PATTERN, "radio");
+  return bRadio ? ownerRadio : ownerTv;
+}
+
+} // namespace
+
 bool CPVRChannel::operator==(const CPVRChannel& right) const
 {
   return (m_bIsRadio == right.m_bIsRadio && m_iUniqueId == right.m_iUniqueId &&
@@ -40,14 +53,14 @@ bool CPVRChannel::operator==(const CPVRChannel& right) const
 
 CPVRChannel::CPVRChannel(bool bRadio)
   : m_bIsRadio(bRadio),
-    m_iconPath("", StringUtils::Format(IMAGE_OWNER_PATTERN, bRadio ? "radio" : "tv"))
+    m_iconPath("", GetImageOwner(bRadio))
 {
   UpdateEncryptionName();
 }
 
 CPVRChannel::CPVRChannel(bool bRadio, const std::string& iconPath)
   : m_bIsRadio(bRadio),
-    m_iconPath(iconPath, StringUtils::Format(IMAGE_OWNER_PATTERN, bRadio ? "radio" : "tv"))
+    m_iconPath(iconPath, GetImageOwner(bRadio))
 {
   UpdateEncryptionName();
 }
@@ -55,8 +68,7 @@ CPVRChannel::CPVRChannel(bool bRadio, const std::string& iconPath)
 CPVRChannel::CPVRChannel(const PVR_CHANNEL& channel, unsigned int iClientId)
   : m_bIsRadio(channel.bIsRadio),
     m_bIsHidden(channel.bIsHidden),
-    m_iconPath(channel.strIconPath ? channel.strIconPath : "",
-               StringUtils::Format(IMAGE_OWNER_PATTERN, channel.bIsRadio ? "radio" : "tv")),
+    m_iconPath(channel.strIconPath ? channel.strIconPath : "", GetImageOwner(channel.bIsRadio)),
     m_strChannelName(channel.strChannelName ? channel.strChannelName : ""),
     m_bHasArchive(channel.bHasArchive),
     m_bEPGEnabled(!channel.bIsHidden),

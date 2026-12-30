@@ -252,6 +252,8 @@ void CPVRRecording::Reset()
   m_parentalRatingCode.clear();
   m_parentalRatingSource.clear();
   m_titleExtraInfo.clear();
+  m_storeSyncContext.reset();
+  m_storeSyncCallback = nullptr;
 
   CVideoInfoTag::Reset();
 }
@@ -268,9 +270,31 @@ bool CPVRRecording::Undelete() const
   return client && (client->UndeleteRecording(*this) == PVR_ERROR_NO_ERROR);
 }
 
+void CPVRRecording::SetStoreSyncCallback(std::shared_ptr<void> context,
+                                         StoreSyncCallback callback)
+{
+  std::unique_lock lock(m_critSection);
+  m_storeSyncContext = std::move(context);
+  m_storeSyncCallback = callback;
+}
+
+void CPVRRecording::NotifyStoreSync()
+{
+  StoreSyncCallback callback = nullptr;
+  std::shared_ptr<void> context;
+  {
+    std::unique_lock lock(m_critSection);
+    callback = m_storeSyncCallback;
+    context = m_storeSyncContext;
+  }
+  if (callback)
+    callback(context.get(), *this);
+}
+
 bool CPVRRecording::Rename(std::string_view strNewName)
 {
   m_strTitle = strNewName;
+  NotifyStoreSync();
   const std::shared_ptr<CPVRClient> client = CServiceBroker::GetPVRManager().GetClient(m_iClientId);
   return client && (client->RenameRecording(*this) == PVR_ERROR_NO_ERROR);
 }
@@ -284,7 +308,10 @@ bool CPVRRecording::SetPlayCount(int count)
       return false;
   }
 
-  return CVideoInfoTag::SetPlayCount(count);
+  const bool bResult = CVideoInfoTag::SetPlayCount(count);
+  if (bResult)
+    NotifyStoreSync();
+  return bResult;
 }
 
 bool CPVRRecording::IncrementPlayCount()
@@ -297,7 +324,10 @@ bool CPVRRecording::IncrementPlayCount()
       return false;
   }
 
-  return CVideoInfoTag::IncrementPlayCount();
+  const bool bResult = CVideoInfoTag::IncrementPlayCount();
+  if (bResult)
+    NotifyStoreSync();
+  return bResult;
 }
 
 bool CPVRRecording::SetResumePoint(const CBookmark& resumePoint)
@@ -310,7 +340,10 @@ bool CPVRRecording::SetResumePoint(const CBookmark& resumePoint)
       return false;
   }
 
-  return CVideoInfoTag::SetResumePoint(resumePoint);
+  const bool bResult = CVideoInfoTag::SetResumePoint(resumePoint);
+  if (bResult)
+    NotifyStoreSync();
+  return bResult;
 }
 
 bool CPVRRecording::SetResumePoint(double timeInSeconds,
@@ -325,7 +358,11 @@ bool CPVRRecording::SetResumePoint(double timeInSeconds,
       return false;
   }
 
-  return CVideoInfoTag::SetResumePoint(timeInSeconds, totalTimeInSeconds, playerState);
+  const bool bResult =
+      CVideoInfoTag::SetResumePoint(timeInSeconds, totalTimeInSeconds, playerState);
+  if (bResult)
+    NotifyStoreSync();
+  return bResult;
 }
 
 CBookmark CPVRRecording::GetResumePoint() const
@@ -348,6 +385,7 @@ CBookmark CPVRRecording::GetResumePoint() const
       resumePoint.totalTimeInSeconds = (pos == 0) ? 0 : m_duration;
       auto* pThis{const_cast<CPVRRecording*>(this)};
       pThis->CVideoInfoTag::SetResumePoint(resumePoint);
+      pThis->NotifyStoreSync();
     }
   }
   return CVideoInfoTag::GetResumePoint();
@@ -366,10 +404,18 @@ bool CPVRRecording::UpdateRecordingSize()
     int64_t sizeInBytes = -1;
     client->GetRecordingSize(*this, sizeInBytes);
 
-    std::unique_lock lock(m_critSection);
-    if (sizeInBytes >= 0 && sizeInBytes != m_sizeInBytes)
+    bool bChanged = false;
     {
-      m_sizeInBytes = sizeInBytes;
+      std::unique_lock lock(m_critSection);
+      if (sizeInBytes >= 0 && sizeInBytes != m_sizeInBytes)
+      {
+        m_sizeInBytes = sizeInBytes;
+        bChanged = true;
+      }
+    }
+    if (bChanged)
+    {
+      NotifyStoreSync();
       return true;
     }
   }
@@ -470,6 +516,10 @@ void CPVRRecording::Update(const CPVRRecording& tag, const CPVRClient& client)
   {
     /* No type/subtype. Use the provided description */
     m_genre = tag.m_genre;
+  }
+  else if (tag.m_iGenreType == EPG_EVENT_CONTENTMASK_UNDEFINED)
+  {
+    m_genre.clear();
   }
   else
   {
@@ -619,6 +669,11 @@ void CPVRRecording::SetGenre(int iGenreType, int iGenreSubType, const std::strin
         strGenre,
         CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_videoItemSeparator);
   }
+  else if (iGenreType == EPG_EVENT_CONTENTMASK_UNDEFINED)
+  {
+    /* Leave the genre empty instead of allocating the default "Other / Unknown" for every entry. */
+    m_genre.clear();
+  }
   else
   {
     /* Determine the genre description from the type and subtype IDs */
@@ -728,7 +783,7 @@ const std::string& CPVRRecording::GetParentalRatingCode() const
   return m_parentalRatingCode;
 }
 
-const std::string& CPVRRecording::GetParentalRatingIcon() const
+std::string CPVRRecording::GetParentalRatingIcon() const
 {
   std::unique_lock lock(m_critSection);
   return m_parentalRatingIcon.GetLocalImage();

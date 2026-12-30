@@ -269,12 +269,6 @@ private:
   bool CheckPlayingEvents();
 
   /*!
-   * @brief The next EPG ID to be given to a table when the db isn't being used.
-   * @return The next ID.
-   */
-  int NextEpgId();
-
-  /*!
    * @brief Wait for an EPG update to finish.
    */
   void WaitForUpdateFinish();

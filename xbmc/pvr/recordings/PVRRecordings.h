@@ -8,12 +8,17 @@
 
 #pragma once
 
+#include "XBDateTime.h"
 #include "threads/CriticalSection.h"
+#include "video/Bookmark.h"
 #include "video/VideoInfoTag.h"
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class CVideoDatabase;
@@ -23,12 +28,91 @@ namespace PVR
 class CPVRClient;
 class CPVREpgInfoTag;
 class CPVRRecording;
-class CPVRRecordingUid;
 class CPVRRecordingsPath;
 
-class CPVRRecordings
+struct CPVRRecordingStore;
+
+class CPVRRecordings : public std::enable_shared_from_this<CPVRRecordings>
 {
 public:
+  /*!
+   * @brief Lightweight view of a recording, for listing without materializing a
+   *        CPVRRecording object. The referenced strings stay valid as long as the
+   *        view (and the listing/store it came from) is alive.
+   */
+  class View
+  {
+  public:
+    int ClientID() const { return m_clientId; }
+    int ClientProviderUid() const { return m_clientProviderUid; }
+    bool IsRadio() const { return m_bRadio; }
+    bool IsDeleted() const { return m_bDeleted; }
+    unsigned int RecordingID() const { return m_recordingId; }
+    const std::string_view& Directory() const { return m_directory; }
+    const std::string_view& Title() const { return m_title; }
+    const std::string_view& ChannelName() const { return m_channelName; }
+    int GetPlayCount() const { return m_playCount; }
+    int GetDuration() const { return m_duration; }
+    int GetYear() const { return m_year; }
+    int GetSeason() const { return m_season; }
+    int GetEpisode() const { return m_episode; }
+    int64_t GetSizeInBytes() const { return m_sizeInBytes; }
+    CDateTime RecordingTimeAsUTC() const;
+    CDateTime RecordingTimeAsLocalTime() const;
+    CBookmark GetLocalResumePoint() const;
+
+    /*!
+     * @brief Materialize the recording into a CPVRRecording object.
+     * @return The recording object.
+     */
+    std::shared_ptr<CPVRRecording> Materialize() const;
+
+  private:
+    friend class CPVRRecordings;
+    friend class Listing;
+
+    std::shared_ptr<const CPVRRecordingStore> m_store;
+    std::weak_ptr<CPVRRecordings> m_owner;
+    uint32_t m_index{0};
+    int m_clientId{-1};
+    int m_clientProviderUid{-1};
+    unsigned int m_recordingId{0};
+    bool m_bRadio{false};
+    bool m_bDeleted{false};
+    int m_playCount{0};
+    int m_duration{0};
+    int m_year{0};
+    int m_season{-1};
+    int m_episode{-1};
+    int64_t m_sizeInBytes{0};
+    int64_t m_recordingTimeUtc{0};
+    double m_resumeTime{0.0};
+    double m_resumeTotal{0.0};
+    std::string_view m_directory;
+    std::string_view m_title;
+    std::string_view m_channelName;
+  };
+
+  /*!
+   * @brief Snapshot of the recording indexes, used to iterate recordings with View objects
+   *        while the store may be updated concurrently.
+   */
+  class Listing
+  {
+  public:
+    size_t Size() const { return m_indices.size(); }
+    bool IsValid() const { return !m_owner.expired() && m_store != nullptr; }
+    View Get(size_t i) const;
+    std::shared_ptr<CPVRRecording> Materialize(size_t i) const;
+
+  private:
+    friend class CPVRRecordings;
+    std::shared_ptr<const CPVRRecordingStore> m_store;
+    std::weak_ptr<CPVRRecordings> m_owner;
+    std::vector<uint32_t> m_indices;
+    std::vector<uint32_t> m_internalIds;
+  };
+
   CPVRRecordings();
   virtual ~CPVRRecordings();
 
@@ -96,6 +180,13 @@ public:
    */
   std::vector<std::shared_ptr<CPVRRecording>> GetAll() const;
 
+  /*!
+   * @brief Get a lightweight listing of all recordings, avoiding materializing
+   *        CPVRRecording objects for every recording.
+   * @return The listing.
+   */
+  std::shared_ptr<const Listing> GetListing() const;
+
   std::shared_ptr<CPVRRecording> GetByPath(const std::string& path) const;
   std::shared_ptr<CPVRRecording> GetById(int iClientId, const std::string& strRecordingId) const;
   std::shared_ptr<CPVRRecording> GetById(unsigned int iId) const;
@@ -137,16 +228,36 @@ private:
    * @brief Get/Open the video database.
    * @return A reference to the video database.
    */
-  CVideoDatabase& GetVideoDatabase();
+  CVideoDatabase& GetVideoDatabase() const;
 
   /*!
    * @brief Get the video database metadata for the given recording.
    * On first access to a recording's folder the metadata of all recordings in that folder is
    * obtained and cached, to not query the video database once per recording.
    * @param fileNameAndPath The path of the recording.
-   * @return The metadata, or nullptr if the recording is unknown to the video database.
+   * @param metadata Filled with the recording's metadata when found.
+   * @return True if the recording is known to the video database, false otherwise.
    */
-  const CVideoInfoTag* GetVideoDatabaseMetadata(const std::string& fileNameAndPath);
+  bool GetVideoDatabaseMetadata(const std::string& fileNameAndPath,
+                                CVideoInfoTag& metadata) const;
+
+  /*!
+   * @brief Materialize the recording at the given store index.
+   * @param iIndex The store index.
+   * @return The recording object, or nullptr if the index is invalid.
+   */
+  std::shared_ptr<CPVRRecording> Materialize(uint32_t iIndex) const;
+
+  /*!
+   * @brief Synchronize the compact store record from a materialized recording object.
+   * @param recording The recording object.
+   */
+  void SyncFromRecording(const CPVRRecording& recording);
+
+  /*!
+   * @brief Apply metadata from the video database to the compact store records.
+   */
+  void ApplyVideoDatabaseMetadata();
 
   /*!
    * @brief Set a recording's play count
@@ -178,11 +289,16 @@ private:
 
   mutable CCriticalSection m_critSection;
   bool m_bIsUpdating = false;
-  std::map<CPVRRecordingUid, std::shared_ptr<CPVRRecording>> m_recordings;
+  std::shared_ptr<CPVRRecordingStore> m_store;
+  // store indices of newly added recordings waiting for video database metadata
+  std::vector<uint32_t> m_pendingMetadata;
+  mutable std::map<unsigned int, std::weak_ptr<CPVRRecording>> m_liveRecordings;
   unsigned int m_iLastId = 0;
-  std::unique_ptr<CVideoDatabase> m_database;
+  mutable std::unique_ptr<CVideoDatabase> m_database;
   // video database metadata of the recordings, by folder, then by file name
-  std::map<std::string, std::map<std::string, CVideoInfoTag>> m_videoDatabaseMetadata;
+  mutable std::map<std::string, std::map<std::string, CVideoInfoTag>> m_videoDatabaseMetadata;
+  mutable std::chrono::steady_clock::time_point m_lastLiveCleanup;
+  std::chrono::steady_clock::time_point m_lastInProgressSizeUpdate;
   bool m_bDeletedTVRecordings = false;
   bool m_bDeletedRadioRecordings = false;
   unsigned int m_iTVRecordings = 0;

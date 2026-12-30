@@ -185,6 +185,15 @@ public:
    */
   void Update(const CPVRRecording& tag, const CPVRClient& client);
 
+  using StoreSyncCallback = void (*)(void* context, const CPVRRecording& recording);
+
+  /*!
+   * @brief Set a callback invoked when local state of this recording changed.
+   * @param context Opaque context passed to the callback.
+   * @param callback The callback, or nullptr to remove it.
+   */
+  void SetStoreSyncCallback(std::shared_ptr<void> context, StoreSyncCallback callback);
+
   /*!
    * @brief Retrieve the recording start as UTC time
    * @return the recording start time
@@ -348,19 +357,19 @@ public:
    * @brief Return the icon path used by Kodi.
    * @return The path.
    */
-  const std::string& IconPath() const { return m_iconPath.GetLocalImage(); }
+  std::string IconPath() const { return m_iconPath.GetLocalImage(); }
 
   /*!
    * @brief Return the thumbnail path used by Kodi.
    * @return The path.
    */
-  const std::string& ThumbnailPath() const { return m_thumbnailPath.GetLocalImage(); }
+  std::string ThumbnailPath() const { return m_thumbnailPath.GetLocalImage(); }
 
   /*!
    * @brief Return the fanart path used by Kodi.
    * @return The path.
    */
-  const std::string& FanartPath() const { return m_fanartPath.GetLocalImage(); }
+  std::string FanartPath() const { return m_fanartPath.GetLocalImage(); }
 
   /*!
    * @brief Retrieve the recording Episode Name
@@ -533,7 +542,7 @@ public:
    * @brief Get the parental rating icon path of this recording.
    * @return The parental rating icon path.
    */
-  const std::string& GetParentalRatingIcon() const;
+  std::string GetParentalRatingIcon() const;
 
   /*!
    * @brief Get the parental rating source of this recording.
@@ -593,6 +602,10 @@ private:
   std::string m_parentalRatingSource; /*!< parental rating source */
   int m_episodePartNumber{PVR_RECORDING_INVALID_SERIES_EPISODE}; /*!< episode part number */
   std::string m_titleExtraInfo; /*!< title extra info */
+  std::shared_ptr<void> m_storeSyncContext;
+  StoreSyncCallback m_storeSyncCallback{nullptr};
+
+  void NotifyStoreSync();
 
   mutable CCriticalSection m_critSection;
 };

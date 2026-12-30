@@ -562,6 +562,18 @@ public:
    */
   bool GetFileMetadataForPath(const std::string& strPath,
                               std::map<std::string, CVideoInfoTag>& metadata);
+  struct VideoFileState
+  {
+    int playCount{0};
+    CBookmark resumePoint;
+  };
+  /*! \brief Get play count and resume point of all files whose file name starts with a prefix
+   \param strPathPrefix the file name prefix
+   \param states filled with the state per file, keyed by full file name
+   \return true on success, false otherwise
+   */
+  bool GetFileStatesForPathPrefix(const std::string& strPathPrefix,
+                                  std::map<std::string, VideoFileState>& states);
   bool GetDetailsByTypeAndId(CFileItem& item, VideoDbContentType type, int id);
   CVideoInfoTag GetDetailsByTypeAndId(VideoDbContentType type, int id);
 

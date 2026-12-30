@@ -27,18 +27,38 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 using namespace PVR;
 
 const std::string CPVREpgInfoTag::IMAGE_OWNER_PATTERN = "epgtag_{}";
 
+namespace
+{
+
+// The cached images keep a view of the owner, so the per-EPG owner strings are kept for
+// the lifetime of the process instead of being rebuilt for every tag.
+std::string_view GetImageOwner(int iEpgID)
+{
+  static std::mutex mutex;
+  static std::unordered_map<int, std::string> owners;
+
+  std::unique_lock lock(mutex);
+  auto [it, inserted] = owners.try_emplace(iEpgID);
+  if (inserted)
+    it->second = StringUtils::Format(CPVREpgInfoTag::IMAGE_OWNER_PATTERN, iEpgID);
+  return it->second;
+}
+
+} // namespace
+
 CPVREpgInfoTag::CPVREpgInfoTag(int iEpgID,
                                const std::string& iconPath,
                                const std::string& parentalRatingIconPath)
-  : m_parentalRatingIcon(parentalRatingIconPath, StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+  : m_parentalRatingIcon(parentalRatingIconPath, GetImageOwner(iEpgID)),
     m_iUniqueBroadcastID(EPG_TAG_INVALID_UID),
-    m_iconPath(iconPath, StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+    m_iconPath(iconPath, GetImageOwner(iEpgID)),
     m_iFlags(EPG_TAG_FLAG_UNDEFINED),
     m_channelData(std::make_shared<CPVREpgChannelData>()),
     m_iEpgID(iEpgID)
@@ -50,9 +70,9 @@ CPVREpgInfoTag::CPVREpgInfoTag(const std::shared_ptr<CPVREpgChannelData>& channe
                                const CDateTime& start,
                                const CDateTime& end,
                                bool bIsGapTag)
-  : m_parentalRatingIcon(StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+  : m_parentalRatingIcon(GetImageOwner(iEpgID)),
     m_iUniqueBroadcastID(EPG_TAG_INVALID_UID),
-    m_iconPath(StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+    m_iconPath(GetImageOwner(iEpgID)),
     m_iFlags(EPG_TAG_FLAG_UNDEFINED),
     m_bIsGapTag(bIsGapTag),
     m_iEpgID(iEpgID)
@@ -76,7 +96,7 @@ CPVREpgInfoTag::CPVREpgInfoTag(const EPG_TAG& data,
     m_iGenreSubType(data.iGenreSubType),
     m_parentalRating(data.iParentalRating),
     m_parentalRatingIcon(data.strParentalRatingIcon ? data.strParentalRatingIcon : "",
-                         StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+                         GetImageOwner(iEpgID)),
     m_iStarRating(data.iStarRating),
     m_iSeriesNumber(data.iSeriesNumber),
     m_iEpisodeNumber(data.iEpisodeNumber),
@@ -84,7 +104,7 @@ CPVREpgInfoTag::CPVREpgInfoTag(const EPG_TAG& data,
     m_iUniqueBroadcastID(data.iUniqueBroadcastId),
     m_iYear(data.iYear),
     m_iconPath(data.strIconPath ? data.strIconPath : "",
-               StringUtils::Format(IMAGE_OWNER_PATTERN, iEpgID)),
+               GetImageOwner(iEpgID)),
     m_startTime(
         data.startTime +
         CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_iPVRTimeCorrection),
@@ -578,8 +598,8 @@ int CPVREpgInfoTag::EpgID() const
 void CPVREpgInfoTag::SetEpgID(int iEpgID)
 {
   m_iEpgID = iEpgID;
-  m_iconPath.SetOwner(StringUtils::Format(IMAGE_OWNER_PATTERN, m_iEpgID));
-  m_parentalRatingIcon.SetOwner(StringUtils::Format(IMAGE_OWNER_PATTERN, m_iEpgID));
+  m_iconPath.SetOwner(GetImageOwner(m_iEpgID));
+  m_parentalRatingIcon.SetOwner(GetImageOwner(m_iEpgID));
 }
 
 bool CPVREpgInfoTag::IsRecordable() const
