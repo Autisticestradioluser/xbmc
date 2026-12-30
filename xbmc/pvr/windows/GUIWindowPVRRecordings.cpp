@@ -33,9 +33,11 @@
 #include "utils/URIUtils.h"
 #include "video/VideoLibraryQueue.h"
 #include "video/guilib/VideoPlayActionProcessor.h"
+#include "threads/Timer.h"
 #include "video/guilib/VideoSelectActionProcessor.h"
 #include "video/windows/GUIWindowVideoBase.h"
 
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -51,6 +53,8 @@ constexpr unsigned int CONTROL_BTNSHOWDELETED = 7;
 constexpr unsigned int CONTROL_BTNSHOWMODE = 10;
 constexpr unsigned int CONTROL_LABEL_HEADER1 = 29;
 constexpr unsigned int CONTROL_LABEL_HEADER2 = 30;
+constexpr int RECORDINGS_REFRESH_TIMER_PARAM2 = 0x50565252;
+constexpr std::chrono::milliseconds RECORDINGS_REFRESH_DELAY{400};
 
 } // unnamed namespace
 
@@ -396,6 +400,30 @@ bool CGUIWindowPVRRecordingsBase::OnMessage(CGUIMessage& message)
           break;
 
         case RecordingsInvalidated:
+          if (message.GetParam2() == RECORDINGS_REFRESH_TIMER_PARAM2)
+          {
+            m_refreshScheduled = false;
+            Refresh(true);
+          }
+          else if (m_refreshScheduled && m_refreshTimer && m_refreshTimer->IsRunning())
+          {
+            m_refreshTimer->RestartAsync(RECORDINGS_REFRESH_DELAY);
+          }
+          else
+          {
+            m_refreshScheduled = true;
+            m_refreshTimer = std::make_unique<CTimer>(
+                [this]()
+                {
+                  CGUIMessage msg(GUI_MSG_REFRESH_LIST, GetID(), 0,
+                                  static_cast<int64_t>(PVREvent::RecordingsInvalidated),
+                                  RECORDINGS_REFRESH_TIMER_PARAM2);
+                  CServiceBroker::GetGUI()->GetWindowManager().SendThreadMessage(msg, GetID());
+                });
+            m_refreshTimer->Start(RECORDINGS_REFRESH_DELAY);
+          }
+          break;
+
         case TimersInvalidated:
           Refresh(true);
           break;

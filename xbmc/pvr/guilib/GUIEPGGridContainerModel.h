@@ -91,6 +91,13 @@ public:
   int GridItemsSize() const { return m_blocks; }
   bool IsSameGridItem(int iChannel, int iBlock1, int iBlock2) const;
   std::shared_ptr<CFileItem> GetGridItem(int iChannel, int iBlock) const;
+  std::shared_ptr<CFileItem> GetGridItemWithGeometry(int iChannel,
+                                                     int iBlock,
+                                                     float truncateSize,
+                                                     bool adjustWidth,
+                                                     float& width,
+                                                     float& originWidth) const;
+  int GetGridItemStartBlockIfSame(int iChannel, int iBlock, int iCompareBlock) const;
   int GetGridItemStartBlock(int iChannel, int iBlock) const;
   int GetGridItemEndBlock(int iChannel, int iBlock) const;
   CDateTime GetGridItemEndTime(int iChannel, int iBlock) const;
@@ -148,6 +155,7 @@ private:
   CDateTime m_gridEnd;
 
   std::vector<std::shared_ptr<CFileItem>> m_channelItems;
+  std::unordered_map<int, int> m_channelIndexByUniqueId;
   std::vector<std::shared_ptr<CFileItem>> m_rulerItems;
 
   struct GridCoordinates

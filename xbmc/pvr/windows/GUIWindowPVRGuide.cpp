@@ -124,6 +124,9 @@ void CGUIWindowPVRGuideBase::ClearData()
   {
     std::unique_lock lock(m_critSection);
     m_cachedChannelGroup.reset();
+    m_cachedChannelItems.reset();
+    m_cachedEpgDates = {};
+    m_cachedEpgDatesTime = {};
   }
 
   CGUIWindowPVRBase::ClearData();
@@ -176,6 +179,17 @@ void CGUIWindowPVRGuideBase::NotifyEvent(const PVREvent& event)
   if (event == Epg || event == EpgContainer || event == ChannelGroupInvalidated ||
       event == ChannelGroup)
   {
+    if (event == EpgContainer)
+    {
+      std::unique_lock lock(m_critSection);
+      m_cachedEpgDatesTime = {};
+    }
+
+    if (event == ChannelGroupInvalidated || event == ChannelGroup)
+    {
+      std::unique_lock lock(m_critSection);
+      m_cachedChannelItems.reset();
+    }
     m_bRefreshTimelineItems = true;
     // no base class call => do async refresh
     return;
@@ -184,6 +198,10 @@ void CGUIWindowPVRGuideBase::NotifyEvent(const PVREvent& event)
   {
     if (m_guiState && m_guiState->GetSortMethod().sortBy == SortBy::LAST_PLAYED)
     {
+      {
+        std::unique_lock lock(m_critSection);
+        m_cachedChannelItems.reset();
+      }
       // set dirty to force sync refresh
       m_bSyncRefreshTimelineItems = true;
     }
@@ -404,6 +422,11 @@ bool CGUIWindowPVRGuideBase::OnAction(const CAction& action)
 void CGUIWindowPVRGuideBase::RefreshView(CGUIMessage& message, bool bInitGridControl)
 {
   CGUIWindowPVRBase::OnMessage(message);
+
+  {
+    std::unique_lock lock(m_critSection);
+    m_cachedChannelItems.reset();
+  }
 
   // force grid data update
   m_bSyncRefreshTimelineItems = true;
@@ -758,6 +781,7 @@ bool CGUIWindowPVRGuideBase::RefreshTimelineItems()
 {
   if (m_bRefreshTimelineItems || m_bSyncRefreshTimelineItems)
   {
+    const bool bSyncRefresh = m_bSyncRefreshTimelineItems;
     m_bRefreshTimelineItems = false;
     m_bSyncRefreshTimelineItems = false;
 
@@ -769,40 +793,88 @@ bool CGUIWindowPVRGuideBase::RefreshTimelineItems()
         return false;
 
       const CPVREpgContainer& epgContainer{CServiceBroker::GetPVRManager().EpgContainer()};
-      auto [startDate, endDate] = epgContainer.GetFirstAndLastEPGDate();
       const CDateTime currentDate = CDateTime::GetUTCDateTime();
 
-      if (!startDate.IsValid())
-        startDate = currentDate;
-
-      if (!endDate.IsValid() || endDate < startDate)
-        endDate = startDate;
-
-      // limit start to past days to display
-      const int iPastDays = epgContainer.GetPastDaysToDisplay();
-      const CDateTime maxPastDate(currentDate - CDateTimeSpan(iPastDays, 0, 0, 0));
-      if (startDate < maxPastDate)
-        startDate = maxPastDate;
-
-      // limit end to future days to display
-      const int iFutureDays = epgContainer.GetFutureDaysToDisplay();
-      const CDateTime maxFutureDate(currentDate + CDateTimeSpan(iFutureDays, 0, 0, 0));
-      if (endDate > maxFutureDate)
-        endDate = maxFutureDate;
-
-      CFileItemList channels;
-      const std::vector<std::shared_ptr<CPVRChannelGroupMember>> groupMembers =
-          group->GetMembers(CPVRChannelGroup::Include::ONLY_VISIBLE);
-
-      for (const auto& groupMember : groupMembers)
+      std::shared_ptr<CFileItemList> channels;
+      CDateTime startDate;
+      CDateTime endDate;
+      bool haveDates = false;
       {
-        channels.Add(std::make_shared<CFileItem>(groupMember));
+        std::unique_lock lock(m_critSection);
+        if (m_cachedChannelGroup == group)
+          channels = m_cachedChannelItems;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (!bSyncRefresh && m_cachedEpgDatesTime.time_since_epoch().count() != 0 &&
+            now - m_cachedEpgDatesTime < std::chrono::seconds(60))
+        {
+          startDate = m_cachedEpgDates.first;
+          endDate = m_cachedEpgDates.second;
+          haveDates = true;
+        }
       }
 
-      if (m_guiState)
-        channels.Sort(m_guiState->GetSortMethod());
+      if (!haveDates)
+      {
+        const auto [firstDate, lastDate] = epgContainer.GetFirstAndLastEPGDate();
+        startDate = firstDate;
+        endDate = lastDate;
 
-      epgGridContainer->SetTimelineItems(channels, startDate, endDate);
+        if (!startDate.IsValid())
+          startDate = currentDate;
+
+        if (!endDate.IsValid() || endDate < startDate)
+          endDate = startDate;
+
+        // limit start to past days to display
+        const int iPastDays = epgContainer.GetPastDaysToDisplay();
+        const CDateTime maxPastDate(currentDate - CDateTimeSpan(iPastDays, 0, 0, 0));
+        if (startDate < maxPastDate)
+          startDate = maxPastDate;
+
+        // limit end to future days to display
+        const int iFutureDays = epgContainer.GetFutureDaysToDisplay();
+        const CDateTime maxFutureDate(currentDate + CDateTimeSpan(iFutureDays, 0, 0, 0));
+        if (endDate > maxFutureDate)
+          endDate = maxFutureDate;
+
+        if (endDate < startDate)
+          endDate = startDate;
+
+        std::unique_lock lock(m_critSection);
+        if (startDate.IsValid() && endDate.IsValid() && startDate < endDate)
+        {
+          m_cachedEpgDates = {startDate, endDate};
+          m_cachedEpgDatesTime = std::chrono::steady_clock::now();
+        }
+        else
+        {
+          m_cachedEpgDates = {};
+          m_cachedEpgDatesTime = {};
+        }
+      }
+
+      if (!channels)
+      {
+        auto newChannels = std::make_shared<CFileItemList>();
+        const std::vector<std::shared_ptr<CPVRChannelGroupMember>> groupMembers =
+            group->GetMembers(CPVRChannelGroup::Include::ONLY_VISIBLE);
+
+        newChannels->Reserve(static_cast<int>(groupMembers.size()));
+        for (const auto& groupMember : groupMembers)
+        {
+          newChannels->Add(std::make_shared<CFileItem>(groupMember));
+        }
+
+        if (m_guiState)
+          newChannels->Sort(m_guiState->GetSortMethod());
+
+        channels = newChannels;
+        std::unique_lock lock(m_critSection);
+        m_cachedChannelItems = channels;
+      }
+
+      epgGridContainer->SetTimelineItems(*channels, startDate, endDate);
 
       {
         std::unique_lock lock(m_critSection);

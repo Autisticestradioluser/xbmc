@@ -44,6 +44,7 @@ CGUIEPGGridContainerModel::CGUIEPGGridContainerModel(const CGUIEPGGridContainerM
   m_gridStart = other.m_gridStart;
   m_gridEnd = other.m_gridEnd;
   m_channelItems = other.m_channelItems;
+  m_channelIndexByUniqueId = other.m_channelIndexByUniqueId;
   m_rulerItems = other.m_rulerItems;
   m_gridIndex = other.m_gridIndex;
   m_blocks = other.m_blocks;
@@ -112,6 +113,14 @@ void CGUIEPGGridContainerModel::Initialize(const CFileItemList& items,
   ////////////////////////////////////////////////////////////////////////
   // Create channel items
   std::ranges::copy(items, std::back_inserter(m_channelItems));
+  m_channelIndexByUniqueId.clear();
+  for (size_t i = 0; i < m_channelItems.size(); ++i)
+  {
+    const std::shared_ptr<const CPVRChannel> channel =
+        m_channelItems[i]->GetPVRChannelInfoTag();
+    if (channel)
+      m_channelIndexByUniqueId.try_emplace(channel->UniqueID(), static_cast<int>(i));
+  }
 
   /* check for invalid start and end time */
   if (gridStart >= gridEnd)
@@ -396,24 +405,25 @@ void CGUIEPGGridContainerModel::FindChannelAndBlockIndex(int channelUid,
   newBlockIndex = INVALID_INDEX;
 
   // find the new channel index
-  int iCurrentChannel = 0;
-  for (const auto& channel : m_channelItems)
-  {
-    if (channel->GetPVRChannelInfoTag()->UniqueID() == channelUid)
-    {
-      newChannelIndex = iCurrentChannel;
+  const auto it = m_channelIndexByUniqueId.find(channelUid);
+  if (it == m_channelIndexByUniqueId.cend())
+    return;
 
-      // find the new block index
-      const std::shared_ptr<const CPVREpg> epg = channel->GetPVRChannelInfoTag()->GetEPG();
-      if (epg)
-      {
-        const std::shared_ptr<const CPVREpgInfoTag> tag = epg->GetTagByBroadcastId(broadcastUid);
-        if (tag)
-          newBlockIndex = GetFirstEventBlock(tag) + eventOffset;
-      }
-      break; // done
-    }
-    iCurrentChannel++;
+  newChannelIndex = it->second;
+  if (newChannelIndex < 0 || newChannelIndex >= static_cast<int>(m_channelItems.size()))
+  {
+    newChannelIndex = INVALID_INDEX;
+    return;
+  }
+
+  // find the new block index
+  const std::shared_ptr<const CPVREpg> epg =
+      m_channelItems[newChannelIndex]->GetPVRChannelInfoTag()->GetEPG();
+  if (epg)
+  {
+    const std::shared_ptr<const CPVREpgInfoTag> tag = epg->GetTagByBroadcastId(broadcastUid);
+    if (tag)
+      newBlockIndex = GetFirstEventBlock(tag) + eventOffset;
   }
 }
 
@@ -460,6 +470,8 @@ bool CGUIEPGGridContainerModel::IsSameGridItem(int iChannel, int iBlock1, int iB
 
   const GridItem* item1 = GetGridItemPtr(iChannel, iBlock1);
   const GridItem* item2 = GetGridItemPtr(iChannel, iBlock2);
+  if (!item1 || !item2)
+    return false;
 
   // compare the instances, not instance pointers, pointers are not unique.
   return *item1 == *item2;
@@ -469,42 +481,87 @@ std::shared_ptr<CFileItem> CGUIEPGGridContainerModel::GetGridItem(int iChannel, 
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->item;
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->item : nullptr;
+}
+
+std::shared_ptr<CFileItem> CGUIEPGGridContainerModel::GetGridItemWithGeometry(
+    int iChannel, int iBlock, float truncateSize, bool adjustWidth, float& width, float& originWidth) const
+{
+  std::unique_lock lock(m_critSection);
+
+  GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  if (!gridItem)
+  {
+    width = 0.0f;
+    originWidth = 0.0f;
+    return nullptr;
+  }
+
+  if (adjustWidth)
+  {
+    const float newWidth = gridItem->originWidth - truncateSize;
+    if (gridItem->width != newWidth)
+      gridItem->width = newWidth;
+  }
+
+  width = gridItem->width;
+  originWidth = gridItem->originWidth;
+  return gridItem->item;
+}
+
+int CGUIEPGGridContainerModel::GetGridItemStartBlockIfSame(int iChannel,
+                                                           int iBlock,
+                                                           int iCompareBlock) const
+{
+  std::unique_lock lock(m_critSection);
+
+  const GridItem* item1 = GetGridItemPtr(iChannel, iBlock);
+  const GridItem* item2 = GetGridItemPtr(iChannel, iCompareBlock);
+  if (!item1 || !item2 || !(*item1 == *item2))
+    return INVALID_INDEX;
+
+  return item1->startBlock;
 }
 
 int CGUIEPGGridContainerModel::GetGridItemStartBlock(int iChannel, int iBlock) const
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->startBlock;
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->startBlock : INVALID_INDEX;
 }
 
 int CGUIEPGGridContainerModel::GetGridItemEndBlock(int iChannel, int iBlock) const
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->endBlock;
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->endBlock : INVALID_INDEX;
 }
 
 CDateTime CGUIEPGGridContainerModel::GetGridItemEndTime(int iChannel, int iBlock) const
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->item->GetEPGInfoTag()->EndAsUTC();
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->item->GetEPGInfoTag()->EndAsUTC() : CDateTime();
 }
 
 float CGUIEPGGridContainerModel::GetGridItemWidth(int iChannel, int iBlock) const
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->width;
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->width : 0.0f;
 }
 
 float CGUIEPGGridContainerModel::GetGridItemOriginWidth(int iChannel, int iBlock) const
 {
   std::unique_lock lock(m_critSection);
 
-  return GetGridItemPtr(iChannel, iBlock)->originWidth;
+  const GridItem* gridItem = GetGridItemPtr(iChannel, iBlock);
+  return gridItem ? gridItem->originWidth : 0.0f;
 }
 
 void CGUIEPGGridContainerModel::DecreaseGridItemWidth(int iChannel, int iBlock, float fSize)
@@ -558,10 +615,17 @@ bool CGUIEPGGridContainerModel::FreeProgrammeMemory(int firstChannel,
   if (!channelsChanged && !blocksChanged)
     return false;
 
-  // clear the grid. it will be recreated on-demand.
-  m_gridIndex.clear();
-
-  bool newChannels = false;
+  // Evict only the grid index entries that left the active window, so entries for cells
+  // that stay visible are reused after a small scroll.
+  for (auto it = m_gridIndex.begin(); it != m_gridIndex.end();)
+  {
+    const GridCoordinates& coordinates = it->first;
+    if (coordinates.channel < firstChannel || coordinates.channel > lastChannel ||
+        coordinates.block < firstBlock || coordinates.block > lastBlock)
+      it = m_gridIndex.erase(it);
+    else
+      ++it;
+  }
 
   if (channelsChanged)
   {
@@ -569,52 +633,46 @@ bool CGUIEPGGridContainerModel::FreeProgrammeMemory(int firstChannel,
     for (auto it = m_epgItems.begin(); it != m_epgItems.end();)
     {
       if ((*it).first < firstChannel || (*it).first > lastChannel)
-      {
         it = m_epgItems.erase(it);
-        continue; // next channel
-      }
-      ++it;
+      else
+        ++it;
     }
-
-    newChannels = (firstChannel < m_firstActiveChannel) || (lastChannel > m_lastActiveChannel);
   }
 
-  if (blocksChanged || newChannels)
+  // Keep the cached tags of active channels across scrolls, trimming only tags that are
+  // outside the active window plus one window width. Tags missing for newly visible
+  // blocks are fetched lazily by GetGridItem()/CreateEpgTags/GetEpgTagsBefore/After.
+  const int keepMargin = std::max(1, lastBlock - firstBlock + 1);
+  const int keepFirstBlock = firstBlock - keepMargin;
+  const int keepLastBlock = lastBlock + keepMargin;
+  for (auto it = m_epgItems.begin(); it != m_epgItems.end();)
   {
-    // clear and refetch epg tags for active channels
-    const CDateTime maxEnd = GetStartTimeForBlock(firstBlock);
-    const CDateTime minStart = GetStartTimeForBlock(lastBlock);
-    std::vector<std::shared_ptr<CPVREpgInfoTag>> tags;
-    for (int i = firstChannel; i <= lastChannel; ++i)
+    EpgTags& epgTags = it->second;
+    if (epgTags.tags.empty())
     {
-      auto it = m_epgItems.find(i);
-      if (it == m_epgItems.end())
-        it = m_epgItems.try_emplace(i).first;
-
-      if (blocksChanged || i < m_firstActiveChannel || i > m_lastActiveChannel)
-      {
-        EpgTags& epgTags = (*it).second;
-
-        (*it).second.tags.clear();
-
-        tags = GetEPGTimeline(i, maxEnd, minStart);
-        const int firstResultBlock = GetFirstEventBlock(tags.front());
-        const int lastResultBlock = GetLastEventBlock(tags.back());
-        if (firstResultBlock > lastResultBlock)
-          continue;
-
-        epgTags.firstBlock = firstResultBlock;
-        epgTags.lastBlock = lastResultBlock;
-
-        for (const auto& tag : tags)
-        {
-          if (GetFirstEventBlock(tag) > GetLastEventBlock(tag))
-            continue;
-
-          epgTags.tags.emplace_back(std::make_shared<CFileItem>(tag));
-        }
-      }
+      it = m_epgItems.erase(it);
+      continue;
     }
+
+    epgTags.tags.erase(
+        std::remove_if(epgTags.tags.begin(), epgTags.tags.end(),
+                       [this, keepFirstBlock, keepLastBlock](const auto& item)
+                       {
+                         const auto& tag = item->GetEPGInfoTag();
+                         return GetLastEventBlock(tag) < keepFirstBlock ||
+                                GetFirstEventBlock(tag) > keepLastBlock;
+                       }),
+        epgTags.tags.end());
+
+    if (epgTags.tags.empty())
+    {
+      it = m_epgItems.erase(it);
+      continue;
+    }
+
+    epgTags.firstBlock = GetFirstEventBlock(epgTags.tags.front()->GetEPGInfoTag());
+    epgTags.lastBlock = GetLastEventBlock(epgTags.tags.back()->GetEPGInfoTag());
+    ++it;
   }
 
   m_firstActiveChannel = firstChannel;

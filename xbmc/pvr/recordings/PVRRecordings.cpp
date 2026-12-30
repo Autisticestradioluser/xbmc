@@ -33,6 +33,7 @@
 #include "video/VideoDatabase.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -188,7 +189,61 @@ struct CPVRRecordingStore
   std::vector<uint32_t> freeSlots;
   StringArena arena;
   std::unordered_multimap<uint64_t, uint32_t> byClientUid;
+  std::unordered_map<uint64_t, std::vector<uint32_t>> byClientRecordingId;
+  std::unordered_map<uint64_t, std::vector<uint32_t>> byClientChannel;
   std::unordered_map<unsigned int, uint32_t> byInternalId;
+
+  static uint64_t MakeClientChannelKey(int clientId, int channelUid)
+  {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(clientId)) << 32) |
+           static_cast<uint32_t>(channelUid);
+  }
+
+  template<typename Map>
+  static void RemoveBucketEntry(Map& map, uint64_t key, uint32_t index)
+  {
+    const auto it = map.find(key);
+    if (it == map.end())
+      return;
+    auto& bucket = it->second;
+    const auto pos = std::find(bucket.begin(), bucket.end(), index);
+    if (pos != bucket.end())
+    {
+      *pos = bucket.back();
+      bucket.pop_back();
+    }
+    if (bucket.empty())
+      map.erase(it);
+  }
+
+  void RemoveIndexEntries(uint32_t index,
+                          int clientId,
+                          std::string_view clientRecordingId,
+                          int channelUid)
+  {
+    const uint64_t clientUidKey = MakeClientUidHash(clientId, clientRecordingId);
+    const auto range = byClientUid.equal_range(clientUidKey);
+    for (auto it = range.first; it != range.second; ++it)
+    {
+      if (it->second == index)
+      {
+        byClientUid.erase(it);
+        break;
+      }
+    }
+    RemoveBucketEntry(byClientRecordingId, HashBytes(clientRecordingId), index);
+    RemoveBucketEntry(byClientChannel, MakeClientChannelKey(clientId, channelUid), index);
+  }
+
+  void AddIndexEntries(uint32_t index,
+                       int clientId,
+                       std::string_view clientRecordingId,
+                       int channelUid)
+  {
+    byClientUid.emplace(MakeClientUidHash(clientId, clientRecordingId), index);
+    byClientRecordingId[HashBytes(clientRecordingId)].push_back(index);
+    byClientChannel[MakeClientChannelKey(clientId, channelUid)].push_back(index);
+  }
 
   uint32_t FindByClientUid(int clientId, std::string_view recordingId) const
   {
@@ -389,11 +444,9 @@ void UpdateRecordFromIncoming(CPVRRecordingRecord& rec,
 
 std::string BuildRecordPath(const CPVRRecordingRecord& rec)
 {
-  return CPVRRecordingsPath(rec.deleted, rec.radio, std::string(rec.directory),
-                            std::string(rec.title), rec.season, rec.episode, rec.year,
-                            std::string(rec.episodeName), std::string(rec.channelName),
-                            UtcSecondsToDateTime(rec.recordingTimeUtc),
-                            std::string(rec.clientRecordingId))
+  return CPVRRecordingsPath(rec.deleted, rec.radio, rec.directory, rec.title, rec.season,
+                            rec.episode, rec.year, rec.episodeName, rec.channelName,
+                            UtcSecondsToDateTime(rec.recordingTimeUtc), rec.clientRecordingId)
       .AsString();
 }
 
@@ -467,7 +520,7 @@ bool CPVRRecordings::UpdateFromClients(const std::vector<std::shared_ptr<CPVRCli
   CServiceBroker::GetPVRManager().Clients()->GetRecordings(clients, this, false, failedClients);
   CServiceBroker::GetPVRManager().Clients()->GetRecordings(clients, this, true, failedClients);
 
-  m_videoDatabaseMetadata.clear();
+  ClearVideoDatabaseMetadata();
 
   // remove recordings that were deleted at the backend
   for (uint32_t i = 0; i < m_store->records.size(); ++i)
@@ -479,17 +532,7 @@ bool CPVRRecordings::UpdateFromClients(const std::vector<std::shared_ptr<CPVRCli
 
     m_store->byInternalId.erase(rec.internalId);
     m_liveRecordings.erase(rec.internalId);
-
-    const uint64_t key = MakeClientUidHash(rec.clientId, rec.clientRecordingId);
-    const auto range = m_store->byClientUid.equal_range(key);
-    for (auto it = range.first; it != range.second; ++it)
-    {
-      if (it->second == i)
-      {
-        m_store->byClientUid.erase(it);
-        break;
-      }
-    }
+    m_store->RemoveIndexEntries(i, rec.clientId, rec.clientRecordingId, rec.channelUid);
 
     if (rec.radio)
       --m_iRadioRecordings;
@@ -674,17 +717,47 @@ std::shared_ptr<CPVRRecording> CPVRRecordings::GetByPath(const std::string& path
   const bool bRadio = recPath.IsRadio();
   const std::string decodedDirectoryPath = recPath.GetUnescapedDirectoryPath();
 
-  for (uint32_t i = 0; i < m_store->records.size(); ++i)
+  const auto matches = [&](const CPVRRecordingRecord& rec)
   {
-    const CPVRRecordingRecord& rec = m_store->records[i];
-    if (rec.internalId == 0 || bDeleted != rec.deleted || bRadio != rec.radio)
-      continue;
+    if (bDeleted != rec.deleted || bRadio != rec.radio)
+      return false;
 
     const std::string_view directory = TrimmedDirectory(rec.directory);
     if (!directory.empty() && !StringUtils::StartsWithNoCase(decodedDirectoryPath, directory))
-      continue;
+      return false;
 
-    if (!URIUtils::PathEquals(path, BuildRecordPath(rec)))
+    return URIUtils::PathEquals(path, BuildRecordPath(rec));
+  };
+
+  static constexpr std::string_view pathSuffix = ".pvr";
+  const std::string_view pathView(path);
+  if (pathView.size() > pathSuffix.size() && pathView.ends_with(pathSuffix))
+  {
+    const size_t idSeparator = pathView.rfind(", ");
+    if (idSeparator != std::string_view::npos &&
+        idSeparator + 2 < pathView.size() - pathSuffix.size())
+    {
+      const std::string_view recordingId =
+          pathView.substr(idSeparator + 2, pathView.size() - pathSuffix.size() - idSeparator - 2);
+      const auto it = m_store->byClientRecordingId.find(HashBytes(recordingId));
+      if (it != m_store->byClientRecordingId.cend())
+      {
+        for (const uint32_t index : it->second)
+        {
+          if (index >= m_store->records.size())
+            continue;
+          const CPVRRecordingRecord& rec = m_store->records[index];
+          if (rec.internalId != 0 && matches(rec))
+            return Materialize(index);
+        }
+      }
+    }
+  }
+
+  for (uint32_t i = 0; i < m_store->records.size(); ++i)
+  {
+    const CPVRRecordingRecord& rec = m_store->records[i];
+    if (rec.internalId == 0 || !matches(rec))
       continue;
 
     return Materialize(i);
@@ -740,24 +813,11 @@ void CPVRRecordings::UpdateFromClient(const std::shared_ptr<CPVRRecording>& tag,
   if (index != INVALID_RECORD_INDEX)
   {
     CPVRRecordingRecord& rec = m_store->records[index];
-    const std::string oldClientRecordingId(rec.clientRecordingId);
+    const int oldClientId = rec.clientId;
+    const int oldChannelUid = rec.channelUid;
+    const std::string_view oldClientRecordingId = rec.clientRecordingId;
     UpdateRecordFromIncoming(rec, *m_store, *tag, client);
     rec.dirty = false;
-
-    if (rec.clientRecordingId != oldClientRecordingId)
-    {
-      const uint64_t oldKey = MakeClientUidHash(rec.clientId, oldClientRecordingId);
-      const auto range = m_store->byClientUid.equal_range(oldKey);
-      for (auto it = range.first; it != range.second; ++it)
-      {
-        if (it->second == index)
-        {
-          m_store->byClientUid.erase(it);
-          break;
-        }
-      }
-      m_store->byClientUid.emplace(MakeClientUidHash(rec.clientId, rec.clientRecordingId), index);
-    }
 
     const auto it = m_liveRecordings.find(rec.internalId);
     if (it != m_liveRecordings.end())
@@ -772,6 +832,13 @@ void CPVRRecordings::UpdateFromClient(const std::shared_ptr<CPVRRecording>& tag,
       {
         m_liveRecordings.erase(it);
       }
+    }
+
+    if (rec.clientId != oldClientId || rec.channelUid != oldChannelUid ||
+        rec.clientRecordingId != oldClientRecordingId)
+    {
+      m_store->RemoveIndexEntries(index, oldClientId, oldClientRecordingId, oldChannelUid);
+      m_store->AddIndexEntries(index, rec.clientId, rec.clientRecordingId, rec.channelUid);
     }
   }
   else
@@ -798,7 +865,7 @@ void CPVRRecordings::UpdateFromClient(const std::shared_ptr<CPVRRecording>& tag,
     rec.dirty = false;
 
     m_store->byInternalId.emplace(rec.internalId, newIndex);
-    m_store->byClientUid.emplace(MakeClientUidHash(rec.clientId, rec.clientRecordingId), newIndex);
+    m_store->AddIndexEntries(newIndex, rec.clientId, rec.clientRecordingId, rec.channelUid);
     m_pendingMetadata.push_back(newIndex);
 
     if (rec.radio)
@@ -822,27 +889,31 @@ std::shared_ptr<CPVRRecording> CPVRRecordings::GetRecordingForEpgTag(
   const int64_t epgStart = TimeToUtcSeconds(epgTag->StartAsUTC());
   const int64_t epgEnd = TimeToUtcSeconds(epgTag->EndAsUTC());
 
-  for (uint32_t i = 0; i < m_store->records.size(); ++i)
+  const auto it =
+      m_store->byClientChannel.find(CPVRRecordingStore::MakeClientChannelKey(clientId, channelUid));
+  if (it != m_store->byClientChannel.cend())
   {
-    const CPVRRecordingRecord& rec = m_store->records[i];
-    if (rec.internalId == 0 || rec.deleted)
-      continue;
-
-    if (rec.clientId != clientId)
-      continue;
-
-    if (rec.channelUid != channelUid)
-      continue;
-
-    if (rec.epgEventId != EPG_TAG_INVALID_UID)
+    for (const uint32_t i : it->second)
     {
-      if (rec.epgEventId == epgEvent)
-        return Materialize(i);
-    }
-    else
-    {
-      if (rec.recordingTimeUtc <= epgStart && rec.recordingTimeUtc + rec.duration >= epgEnd)
-        return Materialize(i);
+      if (i >= m_store->records.size())
+        continue;
+      const CPVRRecordingRecord& rec = m_store->records[i];
+      if (rec.internalId == 0 || rec.deleted)
+        continue;
+
+      if (rec.clientId != clientId || rec.channelUid != channelUid)
+        continue;
+
+      if (rec.epgEventId != EPG_TAG_INVALID_UID)
+      {
+        if (rec.epgEventId == epgEvent)
+          return Materialize(i);
+      }
+      else
+      {
+        if (rec.recordingTimeUtc <= epgStart && rec.recordingTimeUtc + rec.duration >= epgEnd)
+          return Materialize(i);
+      }
     }
   }
 
@@ -884,7 +955,7 @@ bool CPVRRecordings::ChangeRecordingsPlayCount(const std::shared_ptr<CPVRRecordi
 
       SyncFromRecording(*recording);
 
-      m_videoDatabaseMetadata.clear();
+      ClearVideoDatabaseMetadata();
 
       CServiceBroker::GetPVRManager().PublishEvent(PVREvent::RecordingsInvalidated);
       return true;
@@ -920,7 +991,7 @@ bool CPVRRecordings::ResetResumePoint(const std::shared_ptr<CPVRRecording>& reco
 
       SyncFromRecording(*recording);
 
-      m_videoDatabaseMetadata.clear();
+      ClearVideoDatabaseMetadata();
 
       CServiceBroker::GetPVRManager().PublishEvent(PVREvent::RecordingsInvalidated);
     }
@@ -935,7 +1006,7 @@ bool CPVRRecordings::DeleteRecording(const std::shared_ptr<CPVRRecording>& recor
   {
     recording->DeleteMetadata(db);
     std::unique_lock lock(m_critSection);
-    m_videoDatabaseMetadata.clear();
+    ClearVideoDatabaseMetadata();
     return true;
   }
   return false;
@@ -955,10 +1026,33 @@ CVideoDatabase& CPVRRecordings::GetVideoDatabase() const
   return *m_database;
 }
 
+void CPVRRecordings::ClearVideoDatabaseMetadata() const
+{
+  m_videoDatabaseMetadata.clear();
+  m_videoDbPathHashes.clear();
+  m_videoDbPathsLoaded = false;
+}
+
 bool CPVRRecordings::GetVideoDatabaseMetadata(const std::string& fileNameAndPath,
                                               CVideoInfoTag& metadata) const
 {
   std::unique_lock lock(m_critSection);
+
+  if (!m_videoDbPathsLoaded)
+  {
+    std::map<std::string, CVideoDatabase::VideoFileState> states;
+    if (GetVideoDatabase().GetFileStatesForPathPrefix(CPVRRecordingsPath::PATH_RECORDINGS,
+                                                      states))
+    {
+      m_videoDbPathHashes.reserve(states.size());
+      for (const auto& [path, _] : states)
+        m_videoDbPathHashes.insert(HashBytes(path));
+      m_videoDbPathsLoaded = true;
+    }
+  }
+
+  if (m_videoDbPathsLoaded && !m_videoDbPathHashes.contains(HashBytes(fileNameAndPath)))
+    return false;
 
   std::string path;
   std::string fileName;
@@ -1172,9 +1266,17 @@ void CPVRRecordings::ApplyVideoDatabaseMetadata()
   if (!GetVideoDatabase().GetFileStatesForPathPrefix(CPVRRecordingsPath::PATH_RECORDINGS, states))
     return; // Retry on the next update.
 
+  m_videoDbPathHashes.clear();
+  m_videoDbPathHashes.reserve(states.size());
+  for (const auto& [path, _] : states)
+    m_videoDbPathHashes.insert(HashBytes(path));
+  m_videoDbPathsLoaded = true;
+
   if (!states.empty())
   {
     std::unordered_map<int, std::pair<bool, bool>> clientCapabilities;
+    std::array<std::unordered_map<std::string_view, bool, StringHash, StringEqual>, 4>
+        directoryHasState;
     for (const uint32_t index : m_pendingMetadata)
     {
       if (index >= m_store->records.size())
@@ -1182,6 +1284,23 @@ void CPVRRecordings::ApplyVideoDatabaseMetadata()
 
       CPVRRecordingRecord& rec = m_store->records[index];
       if (rec.internalId == 0)
+        continue;
+
+      // Most recordings have no video database state; avoid constructing the full record
+      // path unless the record's directory contains at least one database path.
+      auto& directoryCache = directoryHasState[(rec.deleted ? 2 : 0) + (rec.radio ? 1 : 0)];
+      auto [dirIt, inserted] = directoryCache.try_emplace(rec.directory, false);
+      if (inserted)
+      {
+        std::string prefix = rec.deleted ? (rec.radio ? CPVRRecordingsPath::PATH_DELETED_RADIO_RECORDINGS
+                                                      : CPVRRecordingsPath::PATH_DELETED_TV_RECORDINGS)
+                                         : (rec.radio ? CPVRRecordingsPath::PATH_ACTIVE_RADIO_RECORDINGS
+                                                      : CPVRRecordingsPath::PATH_ACTIVE_TV_RECORDINGS);
+        prefix += CPVRRecordingsPath::EncodeDirectoryPath(rec.directory);
+        const auto stateIt = states.lower_bound(prefix);
+        dirIt->second = stateIt != states.end() && StringUtils::StartsWith(stateIt->first, prefix);
+      }
+      if (!dirIt->second)
         continue;
 
       const auto stateIt = states.find(BuildRecordPath(rec));
@@ -1304,6 +1423,53 @@ CPVRRecordings::View CPVRRecordings::Listing::Get(size_t i) const
   view.m_title = rec.title;
   view.m_channelName = rec.channelName;
   return view;
+}
+
+void CPVRRecordings::Listing::ForEach(
+    const std::function<bool(size_t i, const View& view)>& func) const
+{
+  const std::shared_ptr<CPVRRecordings> owner = m_owner.lock();
+  if (!owner || !m_store)
+    return;
+
+  std::unique_lock lock(owner->m_critSection);
+
+  View view;
+  view.m_store = m_store;
+  view.m_owner = m_owner;
+
+  for (size_t i = 0; i < m_indices.size(); ++i)
+  {
+    const uint32_t index = m_indices[i];
+    if (index >= m_store->records.size())
+      continue;
+
+    const CPVRRecordingRecord& rec = m_store->records[index];
+    if (rec.internalId == 0)
+      continue;
+
+    view.m_index = index;
+    view.m_clientId = rec.clientId;
+    view.m_clientProviderUid = rec.clientProviderUid;
+    view.m_recordingId = rec.internalId;
+    view.m_bRadio = rec.radio;
+    view.m_bDeleted = rec.deleted;
+    view.m_playCount = rec.playCount;
+    view.m_duration = rec.duration;
+    view.m_year = rec.year;
+    view.m_season = rec.season;
+    view.m_episode = rec.episode;
+    view.m_sizeInBytes = rec.sizeInBytes;
+    view.m_recordingTimeUtc = rec.recordingTimeUtc;
+    view.m_resumeTime = rec.resumeTime;
+    view.m_resumeTotal = rec.resumeTotal;
+    view.m_directory = rec.directory;
+    view.m_title = rec.title;
+    view.m_channelName = rec.channelName;
+
+    if (!func(i, view))
+      break;
+  }
 }
 
 std::shared_ptr<CPVRRecording> CPVRRecordings::Listing::Materialize(size_t i) const

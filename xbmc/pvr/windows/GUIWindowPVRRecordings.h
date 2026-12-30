@@ -17,6 +17,7 @@
 #include <string>
 
 class CFileItem;
+class CTimer;
 
 namespace PVR
 {
@@ -53,6 +54,8 @@ private:
   CVideoThumbLoader m_thumbLoader;
   CVideoDatabase m_database;
   std::unique_ptr<CPVRSettings> m_settings;
+  std::unique_ptr<CTimer> m_refreshTimer;
+  bool m_refreshScheduled{false};
 };
 
 class CGUIWindowPVRTVRecordings : public CGUIWindowPVRRecordingsBase

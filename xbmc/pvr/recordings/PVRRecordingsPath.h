@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 class CDateTime;
 
@@ -27,15 +28,21 @@ public:
   CPVRRecordingsPath(bool bDeleted, bool bRadio);
   CPVRRecordingsPath(bool bDeleted,
                      bool bRadio,
-                     const std::string& strDirectory,
-                     const std::string& strTitle,
+                     std::string_view strDirectory,
+                     std::string_view strTitle,
                      int iSeason,
                      int iEpisode,
                      int iYear,
-                     const std::string& strSubtitle,
-                     const std::string& strChannelName,
+                     std::string_view strSubtitle,
+                     std::string_view strChannelName,
                      const CDateTime& recordingTime,
-                     const std::string& strId);
+                     std::string_view strId);
+
+  /*!
+   * @brief Encode a recording directory path into a URL path prefix ending in '/'.
+   * @return The encoded directory prefix, or an empty string for an empty directory.
+   */
+  static std::string EncodeDirectoryPath(std::string_view strDirectory);
 
   bool IsValid() const { return m_bValid; }
 
@@ -48,13 +55,13 @@ public:
   bool IsRadio() const { return m_bRadio; }
   bool IsTV() const { return !IsRadio(); }
   std::string GetUnescapedDirectoryPath() const;
-  std::string GetUnescapedSubDirectoryPath(const std::string& strPath) const;
+  std::string GetUnescapedSubDirectoryPath(std::string_view strPath) const;
 
   std::string GetTitle() const;
   void AppendSegment(const std::string& strSegment);
 
 private:
-  static std::string TrimSlashes(const std::string& strString);
+  static std::string_view TrimSlashes(std::string_view strString);
   size_t GetDirectoryPathPosition() const;
 
   bool m_bValid;

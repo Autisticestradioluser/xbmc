@@ -115,7 +115,7 @@ public:
    * @brief Remove all entries from this EPG that finished before the given time.
    * @param time Delete entries with an end time before this time in UTC.
    */
-  void Cleanup(const CDateTime& time);
+  bool Cleanup(const CDateTime& time);
 
   /*!
    * @brief Remove all entries from this EPG.
@@ -316,7 +316,7 @@ private:
    * @brief Remove all entries from this EPG that finished before the given amount of days.
    * @param iPastDays Delete entries with an end time before the given amount of days from now on.
    */
-  void Cleanup(int iPastDays);
+  bool Cleanup(int iPastDays);
 
   bool m_bChanged =
       false; /*!< true if anything changed that needs to be persisted, false otherwise */

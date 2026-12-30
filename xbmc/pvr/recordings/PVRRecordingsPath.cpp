@@ -77,21 +77,7 @@ CPVRRecordingsPath::CPVRRecordingsPath(bool bDeleted, bool bRadio)
 {
 }
 
-CPVRRecordingsPath::CPVRRecordingsPath(bool bDeleted,
-                                       bool bRadio,
-                                       const std::string& strDirectory,
-                                       const std::string& strTitle,
-                                       int iSeason,
-                                       int iEpisode,
-                                       int iYear,
-                                       const std::string& strSubtitle,
-                                       const std::string& strChannelName,
-                                       const CDateTime& recordingTime,
-                                       const std::string& strId)
-  : m_bValid(true),
-    m_bRoot(false),
-    m_bActive(!bDeleted),
-    m_bRadio(bRadio)
+std::string CPVRRecordingsPath::EncodeDirectoryPath(std::string_view strDirectory)
 {
   std::string strDirectoryN(TrimSlashes(strDirectory));
   if (!strDirectoryN.empty())
@@ -101,8 +87,28 @@ CPVRRecordingsPath::CPVRRecordingsPath(bool bDeleted,
       segment = CURL::Encode(segment);
 
     strDirectoryN = StringUtils::Join(segments, "/");
-    strDirectoryN = StringUtils::Format("{}/", strDirectoryN);
+    strDirectoryN.push_back('/');
   }
+  return strDirectoryN;
+}
+
+CPVRRecordingsPath::CPVRRecordingsPath(bool bDeleted,
+                                       bool bRadio,
+                                       std::string_view strDirectory,
+                                       std::string_view strTitle,
+                                       int iSeason,
+                                       int iEpisode,
+                                       int iYear,
+                                       std::string_view strSubtitle,
+                                       std::string_view strChannelName,
+                                       const CDateTime& recordingTime,
+                                       std::string_view strId)
+  : m_bValid(true),
+    m_bRoot(false),
+    m_bActive(!bDeleted),
+    m_bRadio(bRadio)
+{
+  const std::string strDirectoryN(EncodeDirectoryPath(strDirectory));
 
   std::string strTitleN(strTitle);
   strTitleN = CURL::Encode(strTitleN);
@@ -144,24 +150,24 @@ std::string CPVRRecordingsPath::GetUnescapedDirectoryPath() const
 
 namespace
 {
-bool PathHasParent(const std::string& path, const std::string& parent)
+bool PathHasParent(std::string_view path, std::string_view parent)
 {
   if (path == parent)
     return true;
 
   if (!parent.empty() && parent.back() != '/')
-    return StringUtils::StartsWith(path, parent + '/');
+    return path.size() > parent.size() && path.starts_with(parent) &&
+           path[parent.size()] == '/';
 
-  return StringUtils::StartsWith(path, parent);
+  return path.starts_with(parent);
 }
 } // unnamed namespace
 
-std::string CPVRRecordingsPath::GetUnescapedSubDirectoryPath(const std::string& strPath) const
+std::string CPVRRecordingsPath::GetUnescapedSubDirectoryPath(std::string_view strPath) const
 {
   // note: strPath must be unescaped.
 
-  std::string strReturn;
-  std::string strUsePath(TrimSlashes(strPath));
+  std::string_view strUsePath = TrimSlashes(strPath);
 
   const std::string strUnescapedDirectoryPath(GetUnescapedDirectoryPath());
 
@@ -169,19 +175,16 @@ std::string CPVRRecordingsPath::GetUnescapedSubDirectoryPath(const std::string& 
   if (!strUnescapedDirectoryPath.empty() &&
       (strUsePath.size() <= strUnescapedDirectoryPath.size() ||
        !PathHasParent(strUsePath, strUnescapedDirectoryPath)))
-    return strReturn;
+    return {};
 
-  strUsePath.erase(0, strUnescapedDirectoryPath.size());
+  strUsePath.remove_prefix(strUnescapedDirectoryPath.size());
   strUsePath = TrimSlashes(strUsePath);
 
   /* check for more occurrences */
   size_t iDelimiter = strUsePath.find('/');
-  if (iDelimiter == std::string::npos)
-    strReturn = strUsePath;
-  else
-    strReturn = strUsePath.substr(0, iDelimiter);
-
-  return strReturn;
+  if (iDelimiter == std::string_view::npos)
+    return std::string(strUsePath);
+  return std::string(strUsePath.substr(0, iDelimiter));
 }
 
 std::string CPVRRecordingsPath::GetTitle() const
@@ -236,16 +239,15 @@ void CPVRRecordingsPath::AppendSegment(const std::string& strSegment)
   m_bRoot = false;
 }
 
-std::string CPVRRecordingsPath::TrimSlashes(const std::string& strString)
+std::string_view CPVRRecordingsPath::TrimSlashes(std::string_view strString)
 {
-  std::string strTrimmed(strString);
-  while (!strTrimmed.empty() && strTrimmed.front() == '/')
-    strTrimmed.erase(0, 1);
+  while (!strString.empty() && strString.front() == '/')
+    strString.remove_prefix(1);
 
-  while (!strTrimmed.empty() && strTrimmed.back() == '/')
-    strTrimmed.pop_back();
+  while (!strString.empty() && strString.back() == '/')
+    strString.remove_suffix(1);
 
-  return strTrimmed;
+  return strString;
 }
 
 size_t CPVRRecordingsPath::GetDirectoryPathPosition() const

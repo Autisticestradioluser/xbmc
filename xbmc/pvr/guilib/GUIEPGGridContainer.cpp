@@ -1995,6 +1995,9 @@ void CGUIEPGGridContainer::UpdateScrollOffset(unsigned int currentTime)
   if (!m_programmeLayout)
     return;
 
+  const bool bChannelScrolling = m_channelScrollSpeed != 0.0f;
+  const bool bProgrammeScrolling = m_programmeScrollSpeed != 0.0f;
+
   m_channelScrollOffset += m_channelScrollSpeed * (currentTime - m_channelScrollLastTime);
   if ((m_channelScrollSpeed < 0.0f &&
        m_channelScrollOffset <
@@ -2023,7 +2026,9 @@ void CGUIEPGGridContainer::UpdateScrollOffset(unsigned int currentTime)
 
   m_programmeScrollLastTime = currentTime;
 
-  if (m_channelScrollSpeed == 0.0f || m_programmeScrollSpeed == 0.0f)
+  // Only mark dirty while a scroll is in progress; at rest an unconditional dirty mark makes
+  // the whole guide viewport redraw every frame.
+  if (bChannelScrolling || bProgrammeScrolling)
     MarkDirtyRegion();
 }
 
@@ -2494,11 +2499,14 @@ void CGUIEPGGridContainer::HandleProgrammeGrid(bool bRender,
       int block = blockOffset;
       float posA2 = posA;
 
-      const int startBlock = blockOffset == 0 ? 0 : blockOffset - 1;
-      if (startBlock == 0 || m_gridModel->IsSameGridItem(channel, block, startBlock))
+      const int startBlock =
+          blockOffset == 0
+              ? m_gridModel->GetGridItemStartBlock(channel, 0)
+              : m_gridModel->GetGridItemStartBlockIfSame(channel, blockOffset, blockOffset - 1);
+      if (startBlock != CGUIEPGGridContainerModel::INVALID_INDEX)
       {
         // First program starts before current view
-        block = m_gridModel->GetGridItemStartBlock(channel, startBlock);
+        block = startBlock;
         const int missingSection = blockOffset - block;
         posA2 -= missingSection * m_blockSize;
       }
@@ -2506,7 +2514,16 @@ void CGUIEPGGridContainer::HandleProgrammeGrid(bool bRender,
       const int lastBlock = m_gridModel->GetLastBlock();
       while (posA2 < endA && HasData() && block <= lastBlock)
       {
-        item = m_gridModel->GetGridItem(channel, block);
+        float truncateSize = 0;
+        if (posA2 < posA)
+          truncateSize = posA - posA2;
+
+        float width = 0;
+        float originWidth = 0;
+        item = m_gridModel->GetGridItemWithGeometry(
+            channel, block, truncateSize, !bRender && !bAssignDepth, width, originWidth);
+        if (!item)
+          break;
 
         bool focused = (channel == m_channelOffset + m_channelCursor) &&
                        m_gridModel->IsSameGridItem(m_channelOffset + m_channelCursor,
@@ -2553,35 +2570,21 @@ void CGUIEPGGridContainer::HandleProgrammeGrid(bool bRender,
         }
         else
         {
-          // calculate the size to truncate if item is out of grid view
-          float truncateSize = 0;
+          // reset to grid start position if first item is out of grid view
           if (posA2 < posA)
-          {
-            truncateSize = posA - posA2;
-            posA2 = posA; // reset to grid start position
-          }
-
-          {
-            std::unique_lock lock(m_critSection);
-            // truncate item's width
-            m_gridModel->DecreaseGridItemWidth(channel, block, truncateSize);
-          }
+            posA2 = posA;
 
           if (m_orientation == VERTICAL)
             ProcessItem(posA2, posB, item, m_lastChannel, focused, m_programmeLayout,
-                        m_focusedProgrammeLayout, currentTime, dirtyregions,
-                        m_gridModel->GetGridItemWidth(channel, block));
+                        m_focusedProgrammeLayout, currentTime, dirtyregions, width);
           else
             ProcessItem(posB, posA2, item, m_lastChannel, focused, m_programmeLayout,
-                        m_focusedProgrammeLayout, currentTime, dirtyregions,
-                        m_gridModel->GetGridItemWidth(channel, block));
+                        m_focusedProgrammeLayout, currentTime, dirtyregions, width);
         }
 
         // increment our X position
-        posA2 += m_gridModel->GetGridItemWidth(
-            channel, block); // assumes focused & unfocused layouts have equal length
-        block +=
-            MathUtils::round_int(m_gridModel->GetGridItemOriginWidth(channel, block) / m_blockSize);
+        posA2 += width; // assumes focused & unfocused layouts have equal length
+        block += MathUtils::round_int(originWidth / m_blockSize);
       }
     }
 

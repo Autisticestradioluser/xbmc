@@ -72,7 +72,7 @@ public:
    * @brief Remove all entries which were finished before the given time.
    * @param time Delete entries with an end time before this time.
    */
-  void Cleanup(const CDateTime& time);
+  bool Cleanup(const CDateTime& time);
 
   /*!
    * @brief Check whether this container is empty.

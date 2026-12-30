@@ -15,10 +15,12 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 class CVideoDatabase;
@@ -104,6 +106,12 @@ public:
     bool IsValid() const { return !m_owner.expired() && m_store != nullptr; }
     View Get(size_t i) const;
     std::shared_ptr<CPVRRecording> Materialize(size_t i) const;
+
+    /*!
+     * @brief Iterate the listing while holding the recordings lock once. The view is reused
+     *        between iterations. Return false from the callback to stop iterating.
+     */
+    void ForEach(const std::function<bool(size_t i, const View& view)>& func) const;
 
   private:
     friend class CPVRRecordings;
@@ -259,6 +267,8 @@ private:
    */
   void ApplyVideoDatabaseMetadata();
 
+  void ClearVideoDatabaseMetadata() const;
+
   /*!
    * @brief Set a recording's play count
    * @param recording The recording
@@ -297,6 +307,8 @@ private:
   mutable std::unique_ptr<CVideoDatabase> m_database;
   // video database metadata of the recordings, by folder, then by file name
   mutable std::map<std::string, std::map<std::string, CVideoInfoTag>> m_videoDatabaseMetadata;
+  mutable std::unordered_set<uint64_t> m_videoDbPathHashes;
+  mutable bool m_videoDbPathsLoaded{false};
   mutable std::chrono::steady_clock::time_point m_lastLiveCleanup;
   std::chrono::steady_clock::time_point m_lastInProgressSizeUpdate;
   bool m_bDeletedTVRecordings = false;

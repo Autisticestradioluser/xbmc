@@ -606,6 +606,8 @@ void CPVREpgContainer::InsertFromDB(const std::shared_ptr<CPVREpg>& newEpg)
 
 namespace
 {
+constexpr time_t EPG_UPDATE_DEBOUNCE = 5;
+
 bool IsEpgReusableForChannel(const CPVREpg& epg, const CPVREpgChannelData& channelData)
 {
   const std::shared_ptr<CPVREpgChannelData> data = epg.GetChannelData();
@@ -631,8 +633,9 @@ std::shared_ptr<CPVREpg> CPVREpgContainer::CreateChannelEpg(
     const std::shared_ptr<CPVREpgChannelData>& channelData)
 {
   std::shared_ptr<CPVREpg> epg;
+  bool bCreated = false;
+  bool bPreventedUpdates = false;
 
-  WaitForUpdateFinish();
   LoadFromDatabase();
 
   if (iEpgId > 0)
@@ -651,10 +654,24 @@ std::shared_ptr<CPVREpg> CPVREpgContainer::CreateChannelEpg(
       epg.reset();
       iEpgId = 0;
     }
+
+    if (epg)
+    {
+      // Serialize binding an existing EPG with the update sweep, which may delete it as invalid.
+      WaitForUpdateFinish();
+      bPreventedUpdates = true;
+      epg = GetById(iEpgId);
+      if (epg && !IsEpgReusableForChannel(*epg, *channelData))
+      {
+        epg.reset();
+        iEpgId = 0;
+      }
+    }
   }
 
   if (!epg)
   {
+    bCreated = true;
     for (;;)
     {
       if (iEpgId <= 0)
@@ -693,8 +710,20 @@ std::shared_ptr<CPVREpg> CPVREpgContainer::CreateChannelEpg(
 
   {
     std::unique_lock lock(m_critSection);
-    m_bPreventUpdates = false;
-    CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(m_iNextEpgUpdate);
+    if (bPreventedUpdates)
+      m_bPreventUpdates = false;
+
+    if (m_bIsUpdating)
+    {
+      m_bNewEpgPending = true;
+    }
+    else
+    {
+      time_t iNow = 0;
+      CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(iNow);
+      if (bCreated || m_iNextEpgUpdate == 0 || m_iNextEpgUpdate > iNow + EPG_UPDATE_DEBOUNCE)
+        m_iNextEpgUpdate = iNow + EPG_UPDATE_DEBOUNCE;
+    }
   }
 
   m_events.Publish(PVREvent::EpgContainer);
@@ -847,6 +876,14 @@ bool CPVREpgContainer::UpdateEPG(bool bOnlyPending /* = false */)
   const auto epgsToUpdate = m_epgIdToEpgMap;
   m_critSection.unlock();
 
+  if (epgsToUpdate.empty())
+  {
+    std::unique_lock lock(m_critSection);
+    m_bIsUpdating = false;
+    m_updateEvent.Set();
+    return false;
+  }
+
   std::unique_ptr<CPVRGUIProgressHandler> progressHandler;
   if (bShowProgress && !bOnlyPending && !epgsToUpdate.empty())
     progressHandler = std::make_unique<CPVRGUIProgressHandler>(
@@ -865,6 +902,12 @@ bool CPVREpgContainer::UpdateEPG(bool bOnlyPending /* = false */)
     if (!epg)
       continue;
 
+    if (!epg->IsValid())
+    {
+      invalidTables.push_back(epg);
+      continue;
+    }
+
     if (progressHandler)
     {
       counter++;
@@ -878,10 +921,6 @@ bool CPVREpgContainer::UpdateEPG(bool bOnlyPending /* = false */)
                     bOnlyPending))
     {
       iUpdatedTables++;
-    }
-    else if (!epg->IsValid())
-    {
-      invalidTables.push_back(epg);
     }
   }
 
@@ -901,8 +940,14 @@ bool CPVREpgContainer::UpdateEPG(bool bOnlyPending /* = false */)
   else
   {
     std::unique_lock lock(m_critSection);
-    CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(m_iNextEpgUpdate);
-    m_iNextEpgUpdate += advancedSettings->m_iEpgUpdateCheckInterval;
+    time_t iNow = 0;
+    CDateTime::GetCurrentDateTime().GetAsUTCDateTime().GetAsTime(iNow);
+    m_iNextEpgUpdate = iNow + advancedSettings->m_iEpgUpdateCheckInterval;
+    if (m_bNewEpgPending)
+    {
+      m_iNextEpgUpdate = iNow + EPG_UPDATE_DEBOUNCE;
+      m_bNewEpgPending = false;
+    }
     if (m_pendingUpdates == pendingUpdates)
       m_pendingUpdates = 0;
   }

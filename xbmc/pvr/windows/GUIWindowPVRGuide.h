@@ -8,14 +8,17 @@
 
 #pragma once
 
+#include "XBDateTime.h"
 #include "pvr/PVRChannelNumberInputHandler.h"
 #include "pvr/windows/GUIWindowPVRBase.h"
 #include "threads/Event.h"
 #include "threads/Thread.h"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <string>
+#include <utility>
 
 class CFileItemList;
 class CGUIMessage;
@@ -92,6 +95,9 @@ private:
   std::atomic_bool m_bSyncRefreshTimelineItems{false};
 
   std::shared_ptr<CPVRChannelGroup> m_cachedChannelGroup;
+  std::shared_ptr<CFileItemList> m_cachedChannelItems;
+  std::pair<CDateTime, CDateTime> m_cachedEpgDates;
+  std::chrono::steady_clock::time_point m_cachedEpgDatesTime{};
 
   bool m_bChannelSelectionRestored{false};
 };

@@ -72,16 +72,16 @@ void CPVREpg::Clear()
   m_tags.Clear();
 }
 
-void CPVREpg::Cleanup(int iPastDays)
+bool CPVREpg::Cleanup(int iPastDays)
 {
   const CDateTime cleanupTime = CDateTime::GetUTCDateTime() - CDateTimeSpan(iPastDays, 0, 0, 0);
-  Cleanup(cleanupTime);
+  return Cleanup(cleanupTime);
 }
 
-void CPVREpg::Cleanup(const CDateTime& time)
+bool CPVREpg::Cleanup(const CDateTime& time)
 {
   std::unique_lock lock(m_critSection);
-  m_tags.Cleanup(time);
+  return m_tags.Cleanup(time);
 }
 
 std::shared_ptr<CPVREpgInfoTag> CPVREpg::GetTagNow() const
@@ -307,19 +307,17 @@ bool CPVREpg::Update(time_t start,
   }
 
   // remove obsolete tags
-  Cleanup(iPastDays);
-
-  bool bGrabSuccess = true;
-
-  if (bUpdate)
-  {
-    bGrabSuccess = tmpEpg->UpdateFromScraper(start, end, bForceUpdate) && UpdateEntries(*tmpEpg);
-
-    if (!bGrabSuccess)
-      CLog::LogF(LOGERROR, "Failed to update table '{}'", Name());
-  }
+  const bool bTagsRemoved = Cleanup(iPastDays);
 
   m_bUpdatePending = false;
+  if (!bUpdate)
+    return bTagsRemoved;
+
+  const bool bGrabSuccess = tmpEpg->UpdateFromScraper(start, end, bForceUpdate) &&
+                            UpdateEntries(*tmpEpg);
+  if (!bGrabSuccess)
+    CLog::LogF(LOGERROR, "Failed to update table '{}'", Name());
+
   return bGrabSuccess;
 }
 

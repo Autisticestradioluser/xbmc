@@ -331,6 +331,7 @@ private:
   std::atomic<bool> m_bIsInitialising = {
       true}; /*!< true while the epg manager hasn't loaded all tables */
   bool m_bLoaded = false; /*!< true after epg data is initially loaded from the database */
+  bool m_bNewEpgPending = false; /*!< true if an EPG was created during the current update */
   bool m_bPreventUpdates = false; /*!< true to prevent EPG updates */
   bool m_bPlaying = false; /*!< true if Kodi is currently playing something */
   int m_pendingUpdates = 0; /*!< count of pending manual updates */

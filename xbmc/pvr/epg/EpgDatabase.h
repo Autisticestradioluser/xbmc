@@ -284,6 +284,8 @@ public:
    */
   bool DeleteEpgTags(int iEpgId, const CDateTime& maxEndTime);
 
+  bool HasEpgTagBeforeEndTime(int iEpgId, const CDateTime& maxEndTime) const;
+
   /*!
    * @brief Erase all EPG tags with the given epg ID.
    * @param iEpgId The ID of the EPG.

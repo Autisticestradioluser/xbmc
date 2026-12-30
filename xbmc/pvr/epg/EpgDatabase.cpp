@@ -1042,11 +1042,17 @@ std::vector<std::shared_ptr<CPVREpgInfoTag>> CPVREpgDatabase::GetEpgTagsByMinEnd
     int iEpgID, const CDateTime& minEndTime, const CDateTime& maxStartTime) const
 {
   std::unique_lock lock(m_critSection);
+  // Tags of an EPG do not overlap, so a tag starting before the last one that starts before
+  // minEndTime cannot reach minEndTime. Bounding the start time this way keeps the index
+  // scan short instead of walking every tag of the channel up to maxStartTime.
   const std::string strQuery = PrepareSQL(
       "SELECT * "
       "FROM epgtags "
-      "WHERE idEpg = %u AND iEndTime >= %lld AND iStartTime <= %lld ORDER BY iStartTime;",
-      iEpgID, ToStoredTime(minEndTime), ToStoredTime(maxStartTime));
+      "WHERE idEpg = %u AND iEndTime >= %lld AND iStartTime <= %lld AND iStartTime >= "
+      "coalesce((SELECT max(iStartTime) FROM epgtags WHERE idEpg = %u AND iStartTime < %lld), "
+      "%lld) ORDER BY iStartTime;",
+      iEpgID, ToStoredTime(minEndTime), ToStoredTime(maxStartTime), iEpgID,
+      ToStoredTime(minEndTime), ToStoredTime(minEndTime));
 
   if (ResultQuery(strQuery))
   {
@@ -1261,6 +1267,15 @@ bool CPVREpgDatabase::DeleteEpgTags(int iEpgId, const CDateTime& maxEndTime)
   filter.AppendWhere(
       PrepareSQL("idEpg = %u AND iEndTime < %lld", iEpgId, ToStoredTime(maxEndTime)));
   return DeleteValues("epgtags", filter);
+}
+
+bool CPVREpgDatabase::HasEpgTagBeforeEndTime(int iEpgId, const CDateTime& maxEndTime) const
+{
+  std::unique_lock lock(m_critSection);
+  const std::string strQuery = PrepareSQL(
+      "SELECT iEndTime FROM epgtags WHERE idEpg = %u ORDER BY iStartTime ASC LIMIT 1;", iEpgId);
+  const std::string strValue = GetSingleValue(strQuery);
+  return !strValue.empty() && FromStoredTime(strValue) < maxEndTime;
 }
 
 bool CPVREpgDatabase::DeleteEpgTags(int iEpgId)

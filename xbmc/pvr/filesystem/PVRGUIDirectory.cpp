@@ -16,8 +16,6 @@
 #include "guilib/GUIWindowManager.h"
 #include "guilib/WindowIDs.h"
 #include "input/WindowTranslator.h"
-#include "jobs/Job.h"
-#include "jobs/JobManager.h"
 #include "pvr/PVRConstants.h" // PVR_CLIENT_INVALID_UID
 #include "pvr/PVRManager.h"
 #include "pvr/PVRPlaybackState.h"
@@ -53,7 +51,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -380,16 +377,59 @@ std::string_view TrimSlashes(std::string_view strOrig)
   return strOrig;
 }
 
-std::string NormalizeDirectoryKey(std::string_view directory)
+uint64_t HashFnv1a(std::string_view text)
 {
-  std::string_view trimmed = TrimSlashes(directory);
-  std::string key(trimmed);
-  for (char& c : key)
+  uint64_t hash = 1469598103934665603ULL;
+  for (const char c : text)
   {
-    if (c >= 'A' && c <= 'Z')
-      c = static_cast<char>(c - 'A' + 'a');
+    hash ^= static_cast<unsigned char>(c);
+    hash *= 1099511628211ULL;
   }
-  return key;
+  return hash;
+}
+
+struct TransparentStringHash
+{
+  using is_transparent = void;
+
+  size_t operator()(std::string_view text) const { return static_cast<size_t>(HashFnv1a(text)); }
+  size_t operator()(const std::string& text) const { return static_cast<size_t>(HashFnv1a(text)); }
+};
+
+struct TransparentStringEqual
+{
+  using is_transparent = void;
+
+  bool operator()(std::string_view lhs, std::string_view rhs) const { return lhs == rhs; }
+};
+
+bool HasPathParent(std::string_view path, std::string_view parent)
+{
+  if (path == parent)
+    return true;
+
+  if (!parent.empty() && parent.back() != '/')
+    return path.size() > parent.size() && path.starts_with(parent) &&
+           path[parent.size()] == '/';
+
+  return path.starts_with(parent);
+}
+
+std::string_view GetUnescapedSubDirectoryPathView(std::string_view strPath,
+                                                  std::string_view unescapedDirectoryPath)
+{
+  std::string_view strUsePath = TrimSlashes(strPath);
+
+  if (!unescapedDirectoryPath.empty() &&
+      (strUsePath.size() <= unescapedDirectoryPath.size() ||
+       !HasPathParent(strUsePath, unescapedDirectoryPath)))
+    return {};
+
+  strUsePath.remove_prefix(unescapedDirectoryPath.size());
+  strUsePath = TrimSlashes(strUsePath);
+
+  const size_t iDelimiter = strUsePath.find('/');
+  return iDelimiter == std::string_view::npos ? strUsePath : strUsePath.substr(0, iDelimiter);
 }
 
 bool IsDirectoryMember(std::string_view strDirectory,
@@ -447,6 +487,18 @@ private:
   bool m_applyFilter{false};
 };
 
+struct RecordingFolderStats
+{
+  std::string label;
+  std::string path;
+  CDateTime dateTime;
+  int totalEpisodes{0};
+  int watchedEpisodes{0};
+  int unwatchedEpisodes{0};
+  int inProgressEpisodes{0};
+  int64_t sizeInBytes{0};
+};
+
 template<typename T>
 void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
                                     const CPVRRecordings::Listing& recordings,
@@ -455,87 +507,82 @@ void GetGetRecordingsSubDirectories(const CPVRRecordingsPath& recParentPath,
 {
   // Only active recordings are fetched to provide sub directories.
   // Not applicable for deleted view which is supposed to be flattened.
-  std::set<std::shared_ptr<CFileItem>> unwatchedFolders;
-  bool bRadio = recParentPath.IsRadio();
+  const bool bRadio = recParentPath.IsRadio();
+  const std::string unescapedDirectoryPath = recParentPath.GetUnescapedDirectoryPath();
 
-  for (size_t i = 0; i < recordings.Size(); ++i)
+  std::unordered_map<std::string, RecordingFolderStats, TransparentStringHash, TransparentStringEqual>
+      folders;
+  std::vector<RecordingFolderStats*> folderOrder;
+
+  recordings.ForEach(
+      [&](size_t, const CPVRRecordings::View& recording)
+      {
+        if (byClientAndProviderFilter.Filter(recording))
+          return true;
+
+        if (recording.IsDeleted())
+          return true;
+
+        if (recording.IsRadio() != bRadio)
+          return true;
+
+        const std::string_view strCurrent =
+            GetUnescapedSubDirectoryPathView(recording.Directory(), unescapedDirectoryPath);
+        if (strCurrent.empty())
+          return true;
+
+        auto it = folders.find(strCurrent);
+        if (it == folders.end())
+        {
+          std::string label(strCurrent);
+          RecordingFolderStats stats;
+          stats.label = label;
+          CPVRRecordingsPath recChildPath(recParentPath);
+          recChildPath.AppendSegment(label);
+          stats.path = recChildPath.AsString();
+          it = folders.emplace(std::move(label), std::move(stats)).first;
+          folderOrder.push_back(&it->second);
+        }
+
+        RecordingFolderStats& stats = it->second;
+        const CDateTime recordingTime = recording.RecordingTimeAsLocalTime();
+        if (!stats.dateTime.IsValid() || stats.dateTime < recordingTime)
+          stats.dateTime = recordingTime;
+
+        ++stats.totalEpisodes;
+        if (recording.GetPlayCount() == 0)
+          ++stats.unwatchedEpisodes;
+        else
+          ++stats.watchedEpisodes;
+
+        // Note: Calling GetResumePoint() could involve a PVR add-on backend call!
+        // So we fetch the the locally cached resume point here for performance reasons.
+        if (recording.GetLocalResumePoint().IsPartWay())
+          ++stats.inProgressEpisodes;
+
+        stats.sizeInBytes += recording.GetSizeInBytes();
+        return true;
+      });
+
+  for (const RecordingFolderStats* stats : folderOrder)
   {
-    const CPVRRecordings::View recording = recordings.Get(i);
-    if (byClientAndProviderFilter.Filter(recording))
-      continue;
+    auto item = std::make_shared<CFileItem>(stats->label, true);
+    item->SetPath(stats->path);
+    item->SetLabel(stats->label);
+    item->SetLabelPreformatted(true);
+    item->SetDateTime(stats->dateTime);
+    item->SetProperty("totalepisodes", stats->totalEpisodes);
+    item->SetProperty("watchedepisodes", stats->watchedEpisodes);
+    item->SetProperty("unwatchedepisodes", stats->unwatchedEpisodes);
+    item->SetProperty("inprogressepisodes", stats->inProgressEpisodes);
+    item->SetSize(stats->sizeInBytes); // We'll also sort recording folders by size
+    if (stats->sizeInBytes > 0)
+      item->SetProperty("recordingsize", StringUtils::SizeToString(stats->sizeInBytes));
 
-    if (recording.IsDeleted())
-      continue;
-
-    if (recording.IsRadio() != bRadio)
-      continue;
-
-    const std::string strCurrent =
-        recParentPath.GetUnescapedSubDirectoryPath(std::string(recording.Directory()));
-    if (strCurrent.empty())
-      continue;
-
-    CPVRRecordingsPath recChildPath(recParentPath);
-    recChildPath.AppendSegment(strCurrent);
-    const std::string strFilePath{recChildPath.AsString()};
-
-    std::shared_ptr<CFileItem> item;
-    if (!results.Contains(strFilePath))
-    {
-      item = std::make_shared<CFileItem>(strCurrent, true);
-      item->SetPath(strFilePath);
-      item->SetLabel(strCurrent);
-      item->SetLabelPreformatted(true);
-      item->SetDateTime(recording.RecordingTimeAsLocalTime());
-      item->SetProperty("totalepisodes", 0);
-      item->SetProperty("watchedepisodes", 0);
-      item->SetProperty("unwatchedepisodes", 0);
-      item->SetProperty("inprogressepisodes", 0);
-      item->SetProperty("sizeinbytes", UINT64_C(0));
-
-      // Assume all folders are watched, we'll change the overlay later
-      item->SetOverlayImage(CGUIListItem::ICON_OVERLAY_WATCHED);
-      results.Add(item);
-    }
-    else
-    {
-      item = results.Get(strFilePath);
-      if (item->GetDateTime() < recording.RecordingTimeAsLocalTime())
-        item->SetDateTime(recording.RecordingTimeAsLocalTime());
-    }
-
-    item->IncrementProperty("totalepisodes", 1);
-    if (recording.GetPlayCount() == 0)
-    {
-      unwatchedFolders.insert(item);
-      item->IncrementProperty("unwatchedepisodes", 1);
-    }
-    else
-    {
-      item->IncrementProperty("watchedepisodes", 1);
-    }
-    // Note: Calling GetResumePoint() could involve a PVR add-on backend call!
-    // So we fetch the the locally cached resume point here for performance reasons.
-    if (recording.GetLocalResumePoint().IsPartWay())
-    {
-      item->IncrementProperty("inprogressepisodes", 1);
-    }
-    item->IncrementProperty("sizeinbytes", recording.GetSizeInBytes());
+    item->SetOverlayImage(stats->unwatchedEpisodes > 0 ? CGUIListItem::ICON_OVERLAY_UNWATCHED
+                                                       : CGUIListItem::ICON_OVERLAY_WATCHED);
+    results.Add(item);
   }
-
-  // Replace the incremental size of the recordings with a string equivalent
-  for (auto& item : results.GetList())
-  {
-    int64_t size = item->GetProperty("sizeinbytes").asInteger();
-    item->ClearProperty("sizeinbytes");
-    item->SetSize(size); // We'll also sort recording folders by size
-    if (size > 0)
-      item->SetProperty("recordingsize", StringUtils::SizeToString(size));
-  }
-
-  // Change the watched overlay to unwatched for folders containing unwatched entries
-  for (auto& item : unwatchedFolders)
-    item->SetOverlayImage(CGUIListItem::ICON_OVERLAY_UNWATCHED);
 }
 
 } // unnamed namespace
@@ -589,94 +636,6 @@ bool CPVRGUIDirectory::GetRecordingsDirectoryInfo(CFileItem& item)
   return false;
 }
 
-namespace
-{
-class CPVRRecordingFoldersInProgressEpisodesCountJob : public CJob
-{
-public:
-  CPVRRecordingFoldersInProgressEpisodesCountJob(
-      const CFileItemList& folders, std::shared_ptr<const CPVRRecordings::Listing> recordings)
-    : m_recordings(std::move(recordings))
-  {
-    // Take a copy of original items; do not manipulate them directly (CFileItem is not threadsafe).
-    m_folders.Copy(folders);
-  }
-
-  bool DoWork() override
-  {
-    if (!m_recordings || m_recordings->Size() == 0 || m_folders.IsEmpty())
-      return true; // Nothing to do.
-
-    if (!m_recordings->IsValid())
-      return true; // The recordings container is gone; nothing to update.
-
-    auto& windowMgr{CServiceBroker::GetGUI()->GetWindowManager()};
-
-    // Group recording indices by normalized directory once, instead of scanning every
-    // recording for every folder.
-    std::unordered_map<std::string, std::vector<size_t>> indicesByDirectory;
-    for (size_t i = 0; i < m_recordings->Size(); ++i)
-    {
-      const CPVRRecordings::View recording = m_recordings->Get(i);
-      if (recording.RecordingID() == 0)
-        continue; // Removed since the snapshot was taken.
-      indicesByDirectory[NormalizeDirectoryKey(recording.Directory())].push_back(i);
-    }
-
-    for (const auto& folder : m_folders)
-    {
-      const CPVRRecordingsPath recPath{folder->GetPath()};
-      if (!recPath.IsValid())
-        continue;
-
-      const auto oldInProgressEpisodes{folder->GetProperty("inprogressepisodes").asInteger(0)};
-
-      // Get all matching recordings of the current directory and sum up in-progress episodes.
-      int inProgressEpisodes{0};
-      bool materializationFailed = false;
-      const CByClientAndProviderFilter<CPVRRecording> byClientAndProviderFilter{folder->GetURL()};
-      const auto directoryIt =
-          indicesByDirectory.find(NormalizeDirectoryKey(recPath.GetUnescapedDirectoryPath()));
-      if (directoryIt != indicesByDirectory.end())
-      {
-        for (const size_t index : directoryIt->second)
-        {
-          const CPVRRecordings::View recording = m_recordings->Get(index);
-          // Omit recordings not matching criteria.
-          if (recording.IsDeleted() != recPath.IsDeleted() ||
-              recording.IsRadio() != recPath.IsRadio() ||
-              byClientAndProviderFilter.Filter(recording))
-            continue;
-
-          const std::shared_ptr<CPVRRecording> materialized = recording.Materialize();
-          if (!materialized)
-          {
-            materializationFailed = true;
-            continue;
-          }
-
-          // Note: This could involve a PVR add-on backend call!
-          if (materialized->GetResumePoint().IsPartWay())
-            inProgressEpisodes++;
-        }
-      }
-
-      if (!materializationFailed && inProgressEpisodes != oldInProgressEpisodes)
-      {
-        folder->SetProperty("inprogressepisodes", inProgressEpisodes);
-        windowMgr.SendThreadMessage(
-            {GUI_MSG_NOTIFY_ALL, windowMgr.GetActiveWindow(), 0, GUI_MSG_UPDATE_ITEM, 0, folder});
-      }
-    }
-    return true;
-  }
-
-private:
-  CFileItemList m_folders;
-  std::shared_ptr<const CPVRRecordings::Listing> m_recordings;
-};
-} // unnamed namespace
-
 bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
 {
   results.SetContent("recordings");
@@ -716,14 +675,6 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
     if (!recPath.IsDeleted() && bGrouped)
       GetGetRecordingsSubDirectories(recPath, *recordings, byClientAndProviderFilter, results);
 
-    if (!results.IsEmpty())
-    {
-      // Update folders in-progress episodes count asynchronously, as this can involve
-      // many PVR backend calls (one per recording), due to PVR add-on API limitations.
-      CServiceBroker::GetJobManager()->AddJob(
-          new CPVRRecordingFoldersInProgressEpisodesCountJob(results, recordings), nullptr);
-    }
-
     // "recent": only this many of the most recent recordings are requested, as done by
     // limited list providers such as the home screen widgets. One extra is returned so the
     // provider can still detect that there are more recordings.
@@ -758,31 +709,31 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
       std::vector<CPVRRecordings::View> recent;
       recent.reserve(limit);
 
-      for (size_t i = 0; i < recordings->Size(); ++i)
-      {
-        const CPVRRecordings::View recording = recordings->Get(i);
+      recordings->ForEach(
+          [&](size_t, const CPVRRecordings::View& recording)
+          {
+            // Omit recordings not matching criteria
+            if (byClientAndProviderFilter.Filter(recording))
+              return true;
 
-        // Omit recordings not matching criteria
-        if (byClientAndProviderFilter.Filter(recording))
-          continue;
+            if (recording.IsDeleted() != recPath.IsDeleted() ||
+                recording.IsRadio() != recPath.IsRadio() ||
+                !IsDirectoryMember(strDirectory, recording.Directory(), bGrouped))
+              return true;
 
-        if (recording.IsDeleted() != recPath.IsDeleted() ||
-            recording.IsRadio() != recPath.IsRadio() ||
-            !IsDirectoryMember(strDirectory, recording.Directory(), bGrouped))
-          continue;
-
-        if (recent.size() < limit)
-        {
-          recent.push_back(recording);
-          std::push_heap(recent.begin(), recent.end(), moreRecent);
-        }
-        else if (moreRecent(recording, recent.front()))
-        {
-          std::pop_heap(recent.begin(), recent.end(), moreRecent);
-          recent.back() = recording;
-          std::push_heap(recent.begin(), recent.end(), moreRecent);
-        }
-      }
+            if (recent.size() < limit)
+            {
+              recent.push_back(recording);
+              std::push_heap(recent.begin(), recent.end(), moreRecent);
+            }
+            else if (moreRecent(recording, recent.front()))
+            {
+              std::pop_heap(recent.begin(), recent.end(), moreRecent);
+              recent.back() = recording;
+              std::push_heap(recent.begin(), recent.end(), moreRecent);
+            }
+            return true;
+          });
 
       std::sort_heap(recent.begin(), recent.end(), moreRecent);
 
@@ -795,20 +746,26 @@ bool CPVRGUIDirectory::GetRecordingsDirectory(CFileItemList& results) const
     else
     {
       // get all files of the current directory or recursively all files starting at the current directory if in flatten mode
-      for (size_t i = 0; i < recordings->Size(); ++i)
+      std::vector<size_t> matches;
+      recordings->ForEach(
+          [&](size_t i, const CPVRRecordings::View& recording)
+          {
+            // Omit recordings not matching criteria
+            if (byClientAndProviderFilter.Filter(recording))
+              return true;
+
+            if (recording.IsDeleted() != recPath.IsDeleted() ||
+                recording.IsRadio() != recPath.IsRadio() ||
+                !IsDirectoryMember(strDirectory, recording.Directory(), bGrouped))
+              return true;
+
+            matches.push_back(i);
+            return true;
+          });
+
+      for (const size_t i : matches)
       {
-        const CPVRRecordings::View recording = recordings->Get(i);
-
-        // Omit recordings not matching criteria
-        if (byClientAndProviderFilter.Filter(recording))
-          continue;
-
-        if (recording.IsDeleted() != recPath.IsDeleted() ||
-            recording.IsRadio() != recPath.IsRadio() ||
-            !IsDirectoryMember(strDirectory, recording.Directory(), bGrouped))
-          continue;
-
-        if (const std::shared_ptr<CPVRRecording> materialized = recording.Materialize())
+        if (const std::shared_ptr<CPVRRecording> materialized = recordings->Materialize(i))
           addItem(materialized);
       }
     }
@@ -1246,19 +1203,26 @@ bool CPVRGUIDirectory::GetProvidersDirectory(CFileItemList& results) const
       const bool checkUid{path.GetProviderUid() != PVR_PROVIDER_INVALID_UID};
       const std::shared_ptr<const CPVRRecordings::Listing> recordings{
           CServiceBroker::GetPVRManager().Recordings()->GetListing()};
-      for (size_t i = 0; i < recordings->Size(); ++i)
+      std::vector<size_t> matches;
+      recordings->ForEach(
+          [&](size_t i, const CPVRRecordings::View& recording)
+          {
+            if (recording.IsRadio() != path.IsRadio())
+              return true;
+
+            if (recording.ClientID() != path.GetClientId())
+              return true;
+
+            if (checkUid && recording.ClientProviderUid() != path.GetProviderUid())
+              return true;
+
+            matches.push_back(i);
+            return true;
+          });
+
+      for (const size_t i : matches)
       {
-        const CPVRRecordings::View recording = recordings->Get(i);
-        if (recording.IsRadio() != path.IsRadio())
-          continue;
-
-        if (recording.ClientID() != path.GetClientId())
-          continue;
-
-        if (checkUid && recording.ClientProviderUid() != path.GetProviderUid())
-          continue;
-
-        if (const std::shared_ptr<CPVRRecording> materialized = recording.Materialize())
+        if (const std::shared_ptr<CPVRRecording> materialized = recordings->Materialize(i))
           results.Add(std::make_shared<CFileItem>(materialized));
       }
       return true;
